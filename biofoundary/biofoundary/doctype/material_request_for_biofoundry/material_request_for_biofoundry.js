@@ -3,6 +3,12 @@
 
 frappe.ui.form.on("Material Request for Biofoundry", {
     refresh: function(frm) {
+
+        if (frm.doc.docstatus === 1) {
+            frm.add_custom_button(__('Create LVV Bank'), function() {
+                create_lvv_bank(frm);
+            }, __('Create'));
+        }
         // Clear any existing timers
         if (frm.job_card_timers) {
             frm.job_card_timers.forEach(timer => clearInterval(timer));
@@ -2012,3 +2018,109 @@ frappe.ui.form.on('Biofoundary Plasmid Kit', {
 		}
 	}
 });
+
+
+frappe.ui.form.on("Material Request for Biofoundry", {
+
+    employee_function: function(frm) {
+        // Clear dependent fields first
+        frm.set_value("project_code", "");
+        frm.set_value("segment", "");
+        frm.set_value("cost_center", "");
+
+        if (!frm.doc.employee_function) {
+            // Remove filters if field is cleared
+            frm.set_query("project_code", () => ({}));
+            frm.set_query("segment", () => ({}));
+            frm.set_query("cost_center", () => ({}));
+            return;
+        }
+
+        frappe.db.get_doc("Employee Function", frm.doc.employee_function)
+            .then(emp_func => {
+
+                // --- Project Code ---
+                // project_list child table has field: "projects"
+                const project_ids = (emp_func.project_list || [])
+                    .map(row => row.projects)
+                    .filter(Boolean);
+
+                if (project_ids.length) {
+                    frm.set_query("project_code", () => ({
+                        filters: [["Project", "name", "in", project_ids]]
+                    }));
+                    // Auto-set if only one project
+                    if (project_ids.length === 1) {
+                        frm.set_value("project_code", project_ids[0]);
+                    }
+                }
+
+                // --- Segment ---
+                // table_xlgh child table has field: "segment"
+                const segment_ids = (emp_func.table_xlgh || [])
+                    .map(row => row.segment)
+                    .filter(Boolean);
+
+                if (segment_ids.length) {
+                    frm.set_query("segment", () => ({
+                        filters: [["Segment", "name", "in", segment_ids]]
+                    }));
+                    // Auto-set if only one segment
+                    if (segment_ids.length === 1) {
+                        frm.set_value("segment", segment_ids[0]);
+                    }
+                }
+
+                // --- Cost Center ---
+                // cost_center child table has field: "cost_center"
+                const cc_ids = (emp_func.cost_center || [])
+                    .map(row => row.cost_center)
+                    .filter(Boolean);
+
+                if (cc_ids.length) {
+                    frm.set_query("cost_center", () => ({
+                        filters: [["Cost Center", "name", "in", cc_ids]]
+                    }));
+                    // Auto-set if only one cost center
+                    if (cc_ids.length === 1) {
+                        frm.set_value("cost_center", cc_ids[0]);
+                    }
+                }
+
+            })
+            .catch(err => {
+                console.error("Failed to fetch Employee Function:", err);
+                frappe.show_alert({
+                    message: __("Could not load Employee Function details."),
+                    indicator: "red"
+                });
+            });
+    }
+
+});
+
+
+function create_lvv_bank(frm) {
+    frappe.confirm(
+        'Are you sure you want to create an LVV Bank for this request?',
+        function() {
+            let now = frappe.datetime.now_datetime();
+            let [date, time] = now.split(' ');
+
+            frappe.new_doc('LVV Bank', {
+                // LVV Details
+                lvv_biofoundry_request: frm.doc.name,
+                biofoundry_id: frm.doc.name,
+
+                // Employee & Product
+                employee_function: frm.doc.employee_function,
+                product_stage: frm.doc.stages,
+                project_code: frm.doc.project_code,
+
+                // Posting Date & Time
+                posting_date: date,
+                posting_time: time,
+            });
+        }
+    );
+}

@@ -10,7 +10,11 @@
   "biofoundary_type",
   "oligo_type",
   "stages",
+  "employee_function",
   "project",
+  "project_code",
+  "cost_center",
+  "segment",
   "purpose",
   "required_by",
   "priority",
@@ -24,6 +28,7 @@
   "created_by",
   "full_name",
   "assign_to",
+  "workflow_state",
   "section_break_soqk",
   "item_detail",
   "timeline_tab",
@@ -107,7 +112,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Biofoundry Type",
-   "options": "\nPlasmid\nOligo\nLNP",
+   "options": "\nPlasmid\nOligo\nLNP\nAgriculture\nLVV",
    "reqd": 1
   },
   {
@@ -121,13 +126,13 @@
    "fieldname": "stages",
    "fieldtype": "Select",
    "label": "Stages",
-   "options": "\nR&D\nGMP Like\nGMP"
+   "options": "\nR&D\nGMP Like\nGMP\nR&D\nPreclinical\nMSAT\nProcess Development \u2013 LVV\nManufacturing\nCommercial"
   },
   {
    "fieldname": "project",
    "fieldtype": "Data",
    "label": "Project",
-   "reqd": 1
+   "read_only": 1
   },
   {
    "fieldname": "purpose",
@@ -636,6 +641,37 @@
    "print_hide": 1,
    "read_only": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "employee_function",
+   "fieldtype": "Link",
+   "label": "Employee Function",
+   "options": "Employee Function"
+  },
+  {
+   "fieldname": "project_code",
+   "fieldtype": "Link",
+   "label": "Project Code",
+   "options": "Project",
+   "reqd": 1
+  },
+  {
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center",
+   "options": "Cost Center"
+  },
+  {
+   "fieldname": "segment",
+   "fieldtype": "Link",
+   "label": "Segment",
+   "options": "Segment"
+  },
+  {
+   "fieldname": "workflow_state",
+   "fieldtype": "Link",
+   "label": "Workflow State",
+   "options": "Workflow State"
   }
  ],
  "grid_page_length": 50,
@@ -658,7 +694,7 @@
    "table_fieldname": "name"
   }
  ],
- "modified": "2025-09-26 16:36:47.666741",
+ "modified": "2026-05-01 14:49:18.315107",
  "modified_by": "Administrator",
  "module": "Biofoundary",
  "name": "Material Request for Biofoundry",
