@@ -30,6 +30,16 @@ frappe.ui.form.on('LVV Bank', {
             frm.set_value('posting_time', frappe.datetime.now_time());
         }
     },
+    tuml_value: function(frm) {
+        calculate_total_tu(frm);
+    },
+
+    total_volume_ml: function(frm) {
+        calculate_total_tu(frm);
+        if ( frm.doc.total_volume_ml <=0) {
+                frappe.throw(__('Total Volume Should be greater than 0.'));
+            }
+    }
 });
 
 frappe.ui.form.on('LVV Bank CT', {
@@ -51,6 +61,12 @@ function update_unique_ids(frm) {
             frappe.model.set_value(row.doctype, row.name, 'unique_id', unique_id);
         }
     });
+}
+
+function calculate_total_tu(frm) {
+    let tuml = flt(frm.doc.tuml_value) || 0;
+    let volume = flt(frm.doc.total_volume_ml) || 0;
+    frm.set_value('total_tu', tuml * volume);
 }
 
 

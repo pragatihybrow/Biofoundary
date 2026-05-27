@@ -38,10 +38,10 @@
   "lvv_totals_section",
   "batch_no",
   "tuml_value",
-  "total_vials",
-  "column_break_hrut",
-  "total_volume_ml",
   "total_tu",
+  "column_break_hrut",
+  "total_vials",
+  "total_volume_ml",
   "section_break_phpl",
   "items"
  ],
@@ -70,19 +70,21 @@
   {
    "fieldname": "posting_date",
    "fieldtype": "Date",
-   "label": "Posting Date"
+   "label": "Posting Date",
+   "read_only_depends_on": "eval:doc.edit_posting_date_time"
   },
   {
    "fieldname": "posting_time",
    "fieldtype": "Time",
-   "label": "Posting Time"
+   "label": "Posting Time",
+   "read_only_depends_on": "eval:doc.edit_posting_date_time"
   },
   {
    "fieldname": "column_break_pwlm",
    "fieldtype": "Column Break"
   },
   {
-   "default": "0",
+   "default": "1",
    "fieldname": "edit_posting_date_time",
    "fieldtype": "Check",
    "label": "Edit Posting Date & Time"
@@ -214,7 +216,8 @@
   {
    "fieldname": "batch_no",
    "fieldtype": "Data",
-   "label": "Batch No"
+   "label": "Batch No",
+   "unique": 1
   },
   {
    "fieldname": "tuml_value",
@@ -238,7 +241,8 @@
   {
    "fieldname": "total_tu",
    "fieldtype": "Float",
-   "label": "Total TU"
+   "label": "Total TU",
+   "read_only": 1
   },
   {
    "fieldname": "section_break_phpl",
@@ -255,7 +259,7 @@
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-05-27 16:13:35.556381",
+ "modified": "2026-05-27 16:51:44.838627",
  "modified_by": "Administrator",
  "module": "Biofoundary",
  "name": "LVV Bank",
