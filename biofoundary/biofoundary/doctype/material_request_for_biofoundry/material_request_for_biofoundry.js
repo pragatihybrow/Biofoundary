@@ -1,6 +1,22 @@
 // Copyright (c) 2025, Pragati Dike and contributors
 // For license information, please see license.txt
 
+// =====================================================================
+// Stock Available (👁 tab): plasmid items in the main warehouse
+// =====================================================================
+const MRB_STOCK_WAREHOUSE = "VP-COM-SCM-001";
+
+// ID column = Item Code. Edit here if the list changes.
+const MRB_PLASMID_ITEMS = [
+    { item_code: "SF02010001", item_name: "CD19 Transgene", cat_no: "PL004" },
+    { item_code: "SF02010002", item_name: "VSV-G",          cat_no: "PL003" },
+    { item_code: "SF02010003", item_name: "Rev",            cat_no: "PL002" },
+    { item_code: "SF02010004", item_name: "pRRE",           cat_no: "PL001" }
+];
+
+// =====================================================================
+// Main form events
+// =====================================================================
 frappe.ui.form.on("Material Request for Biofoundry", {
     refresh: function(frm) {
 
@@ -9,25 +25,28 @@ frappe.ui.form.on("Material Request for Biofoundry", {
                 create_lvv_bank(frm);
             }, __('Create'));
         }
+
         // Clear any existing timers
         if (frm.job_card_timers) {
             frm.job_card_timers.forEach(timer => clearInterval(timer));
         }
         frm.job_card_timers = [];
-        
+
         // Set the HTML template first
         set_job_card_html_template(frm);
         updateOverdueRemarks(frm);
 
         update_todo_statuses(frm);
         frm.biofoundary_types = ["Plasmid", "Oligo", "LNP"];
-        
-        
+
+        // Stock Available tab
+        mrb_load_stock(frm);
+
         // Get job card data and populate HTML
         if (frm.doc.job_card && frm.doc.job_card.length > 0) {
             let job_cards_data = [];
             let completed_requests = 0;
-            
+
             frm.doc.job_card.forEach(row => {
                 // Fetch job card details
                 frappe.call({
@@ -41,7 +60,7 @@ frappe.ui.form.on("Material Request for Biofoundry", {
                         if (r.message) {
                             job_cards_data.push(r.message);
                         }
-                        
+
                         // Update HTML when all data is loaded
                         if (completed_requests === frm.doc.job_card.length) {
                             update_job_card_html(frm, job_cards_data);
@@ -58,7 +77,7 @@ frappe.ui.form.on("Material Request for Biofoundry", {
 
         if (frm.doc.work_order) {
             frm.add_custom_button(__("Start"), function () {
-                let max = flt(frm.doc.qty || 1);  // use qty field from your doctype, default 1 if empty
+                let max = flt(frm.doc.qty || 1);
 
                 frappe.prompt(
                     [
@@ -91,24 +110,23 @@ frappe.ui.form.on("Material Request for Biofoundry", {
                 );
             }).addClass("btn-primary");
         }
-         if (frm.doc.status !== "Closed" && frm.doc.docstatus === 1) {
+
+        if (frm.doc.status !== "Closed" && frm.doc.docstatus === 1) {
             frm.page.set_inner_btn_group_as_primary(__("Create"));
         }
+
         // Auto-update items table cost centers
         if (frm.doc.custom_cost_centre) {
-            frm.doc.items.forEach(item => { item.segment = frm.doc.custom_cost_centre; });
+            (frm.doc.items || []).forEach(item => { item.segment = frm.doc.custom_cost_centre; });
         }
         if (frm.doc.custom_cc) {
-            frm.doc.items.forEach(item => { item.custom_parent_cost_center = frm.doc.custom_cc; });
+            (frm.doc.items || []).forEach(item => { item.custom_parent_cost_center = frm.doc.custom_cc; });
         }
         if (frm.doc.custom_line_of_business) {
-            frm.doc.items.forEach(item => { item.cost_center = frm.doc.custom_line_of_business; });
+            (frm.doc.items || []).forEach(item => { item.cost_center = frm.doc.custom_line_of_business; });
         }
         frm.refresh_field('items');
 
-       
-
-        // Create Work Order button
         if (frm.doc.workflow_state === "Work In Progress") {
             frm.add_custom_button(__('Create Work Order'), function() {
                 if (!frm.doc.bom_no) {
@@ -154,7 +172,6 @@ frappe.ui.form.on("Material Request for Biofoundry", {
                                 return { filters: { company: frm.doc.company, is_group: 0 } };
                             }
                         }
-                        
                     ],
                     primary_action_label: __('Create'),
                     primary_action(values) {
@@ -167,14 +184,13 @@ frappe.ui.form.on("Material Request for Biofoundry", {
                                 use_multi_level_bom: values.use_multi_level_bom,
                                 fg_warehouse: values.fg_warehouse,
                                 wip_warehouse: values.wip_warehouse
-                                
                             },
                             callback: function(r) {
                                 if (!r.exc) {
-                                
+
                                     r.message.fg_warehouse = values.fg_warehouse;
                                     r.message.wip_warehouse = values.wip_warehouse;
-                                    
+
                                     frappe.call({
                                         method: "frappe.client.insert",
                                         args: { doc: r.message },
@@ -182,7 +198,6 @@ frappe.ui.form.on("Material Request for Biofoundry", {
                                             if (!insert_res.exc) {
                                                 let work_order_name = insert_res.message.name;
 
-                                               
                                                 // Link Work Order to this form
                                                 frm.set_value('work_order', work_order_name);
 
@@ -193,7 +208,6 @@ frappe.ui.form.on("Material Request for Biofoundry", {
                                                 frm.set_value("planned_start_date", insert_res.message.planned_start_date);
                                                 frm.set_value("target_warehouse", insert_res.message.fg_warehouse);
                                                 frm.set_value("bom", insert_res.message.bom_no);
-                                                frm.set_value('work_order', work_order_name);
                                                 frm.set_value('wip_warehouse', insert_res.message.wip_warehouse);
                                                 frm.set_value('required_items', insert_res.message.required_items);
                                                 frm.set_value('operation', insert_res.message.operations);
@@ -203,25 +217,23 @@ frappe.ui.form.on("Material Request for Biofoundry", {
 
                                                 frappe.call({
                                                     method: "frappe.client.submit",
-                                                     args: {
+                                                    args: {
                                                         doc: insert_res.message   // full document object
                                                     },
                                                     callback: function(submit_res) {
                                                         if (!submit_res.exc) {
                                                             frappe.msgprint(__('Work Order {0} created and submitted', [work_order_name]));
                                                             frm.trigger("load_job_cards");
-                                    
+
                                                             // Link submitted Work Order to this form
                                                             frm.set_value('work_order', work_order_name);
                                                             frm.refresh_field("work_order");
                                                             frm.save();
-                                                             frm.refresh_field("job_card");
+                                                            frm.refresh_field("job_card");
                                                         }
                                                     }
                                                 });
-                                                
-                                                
-                                                
+
                                                 // Fill required items table
                                                 frm.clear_table("work_order_required_items");
                                                 (insert_res.message.required_items || []).forEach(item => {
@@ -250,8 +262,8 @@ frappe.ui.form.on("Material Request for Biofoundry", {
 
                 d.show();
             });
-
         }
+
         $(document).off('click', '.btn-add-note').on('click', '.btn-add-note', function() {
             frappe.prompt(
                 [
@@ -273,30 +285,29 @@ frappe.ui.form.on("Material Request for Biofoundry", {
                         label: 'Biofoundry Note',
                         reqd: 1
                     }
-                    
                 ],
                 function(values) {
-                    let child = frm.add_child('note'); 
+                    let child = frm.add_child('note');
                     child.comment_type = values.comment_type;
                     child.comment = values.comment;
                     child.added_by = frappe.session.user_fullname;
                     child.created_on = frappe.datetime.now_datetime();
                     frm.refresh_field('note');
                     frappe.show_alert({ message: __('Biofoundry Note added'), indicator: 'green' });
-                    
                 },
                 __('Add Note'),
                 __('Submit')
             );
         });
-    
     },
+
     before_insert: function(frm) {
         if (!frm.doc.company) {
             frm.set_value("company", frappe.defaults.get_default("company"));
         }
     },
-     validate(frm) {
+
+    validate(frm) {
         updateOverdueRemarks(frm);
     },
 
@@ -311,15 +322,27 @@ frappe.ui.form.on("Material Request for Biofoundry", {
             });
         }
     },
-    biofoundary_type(frm) {
-        if (frm.doc.biofoundary_type) {
-            frm.clear_table('item_detail');
-        }
-    },
 
     setup: function(frm) {
         frm.trigger("setup_queries");
     },
+
+    // FIX: the two biofoundary_type handlers are merged into one.
+    // Previously the 2nd silently replaced the 1st, so Item Detail was never cleared.
+    biofoundary_type: function(frm) {
+        if (frm.doc.biofoundary_type) {
+            frm.clear_table('item_detail');
+            frm.refresh_field('item_detail');
+        }
+
+        if (frm.doc.biofoundary_type === "Plasmid") {
+            frm.set_value("custom_line_of_business", "4001241 - R&D Plasmid-LT - MCPL");
+            frm.set_value("custom_cc", "40012400-R&D Plasmid & Oligos");
+        } else if (frm.doc.biofoundary_type === "Oligo") {
+            frm.set_value("custom_line_of_business", "LNP");
+        }
+    },
+
     bom_no: function(frm) {
         if (frm.doc.bom_no) {
             frappe.call({
@@ -347,10 +370,6 @@ frappe.ui.form.on("Material Request for Biofoundry", {
         }
     },
 
-
-    // Function to load existing Work Order details
-    
-    
     get_items: function(frm) {
         if (!frm.doc.bom_no) {
             frappe.throw(__("Please select a BOM"));
@@ -385,8 +404,8 @@ frappe.ui.form.on("Material Request for Biofoundry", {
                         d.segment = frm.doc.custom_cost_centre;
                         d.cost_center = frm.doc.custom_line_of_business;
                         d.custom_parent_cost_center = frm.doc.custom_cc;
-                        if(frm.doc.s_warehouse) d.s_warehouse = frm.doc.s_warehouse;
-                        if(frm.doc.t_warehouse) d.t_warehouse = frm.doc.t_warehouse;
+                        if (frm.doc.s_warehouse) d.s_warehouse = frm.doc.s_warehouse;
+                        if (frm.doc.t_warehouse) d.t_warehouse = frm.doc.t_warehouse;
                     });
                     frm.refresh_field("items");
                     frm.trigger("show_material_request_planning");
@@ -394,7 +413,7 @@ frappe.ui.form.on("Material Request for Biofoundry", {
             }
         });
     },
-    
+
     load_work_order_data: function(frm) {
         frappe.call({
             method: "frappe.client.get",
@@ -428,15 +447,6 @@ frappe.ui.form.on("Material Request for Biofoundry", {
         frm.set_query("t_warehouse", "items", doc => ({ filters: { company: doc.company, is_group: 0 } }));
         frm.set_query("raw_materials_warehouse", doc => ({ filters: { company: doc.company, is_group: 0 } }));
         frm.set_query('custom_line_of_business', () => ({ filters: { 'is_group': 0 } }));
-    },
-
-    biofoundary_type: function(frm) {
-        if (frm.doc.biofoundary_type === "Plasmid") {
-            frm.set_value("custom_line_of_business", "4001241 - R&D Plasmid-LT - MCPL");
-            frm.set_value("custom_cc", "40012400-R&D Plasmid & Oligos");
-        } else if (frm.doc.biofoundary_type === "Oligo") {
-            frm.set_value("custom_line_of_business", "LNP");
-        }
     },
 
     make_material_request: function(frm) {
@@ -506,60 +516,75 @@ frappe.ui.form.on("Material Request for Biofoundry", {
         });
     },
 
-    
     // Refresh HTML when job card table is updated
     job_card_add: function(frm) {
         frm.events.refresh(frm);
     },
-    
+
     job_card_remove: function(frm) {
         frm.events.refresh(frm);
     },
-    
-    // Clean up timers when form is closed
+
+    // Stock Available tab: reload when Item Detail rows change
+    item_detail_add: function(frm) {
+        mrb_load_stock(frm);
+    },
+
+    item_detail_remove: function(frm) {
+        mrb_load_stock(frm);
+    },
+
     onload: function(frm) {
         frm.job_card_timers = [];
         if (frm.doc.list_kit_value && frm.doc.acceptance_date && frm.doc.table_sumu?.length === 0) {
             frm.trigger('list_kit_value');
         }
     },
-     requested_from: function(frm) {
+
+    requested_from: function(frm) {
         calculateLeadTime(frm);
     },
+
     required_by: function(frm) {
         calculateLeadTime(frm);
     },
-    acceptance_date: function(frm) { 
+
+    // FIX: acceptance_date was defined twice; one handler is enough.
+    acceptance_date: function(frm) {
         calculateRequiredLeadTime(frm);
     },
+
     standard_timeline: function(frm) {
-        
         // Trigger validation when standard timeline changes
         if (frm.doc.lead_time) {
             validateLeadTime(frm);
         }
     },
+
     table_sumu_add: function(frm) {
         calculateRequiredLeadTime(frm);
     },
+
     table_sumu_remove: function(frm) {
         calculateRequiredLeadTime(frm);
     },
+
     lead_time: function(frm) {
         validateLeadTime(frm);
     },
-     onload_post_render: function(frm) {
-            console.log("Form is loaded and rendered");
-    
-            if (frm.doc.work_order) {
-                frm.trigger('work_order');  // Fetch job cards when form first opens
-            }
-    }, 
-    
+
+    onload_post_render: function(frm) {
+        console.log("Form is loaded and rendered");
+
+        if (frm.doc.work_order) {
+            frm.trigger('work_order');  // Fetch job cards when form first opens
+        }
+    },
+
     work_order: function(frm) {
         if (frm.doc.work_order) {
             frappe.call({
-                method: "frappe.client.get_list",  
+                method: "frappe.client.get_list",
                 args: {
                     doctype: "Job Card",
                     filters: {
@@ -570,7 +595,6 @@ frappe.ui.form.on("Material Request for Biofoundry", {
                         "operation",
                         "status",
                         "for_quantity"
-                        
                     ],
                     order_by: "creation asc"
                 },
@@ -585,12 +609,10 @@ frappe.ui.form.on("Material Request for Biofoundry", {
 
                     (r.message || []).forEach(job => {
                         let row = frm.add_child("job_card");
-                        row.job_card = job.name;           // Map to actual child table field
+                        row.job_card = job.name;
                         row.operation = job.operation;
                         row.status = job.status;
-                        row.completed_qty = job.for_quantity; // Map to actual child table field
-                        //row.start_job = job.excepted_start_time;       // Map to actual child table field
-                        //row.end_job = job.excepted_end_time;           // Map to actual child table field
+                        row.completed_qty = job.for_quantity;
                     });
 
                     frm.refresh_field("job_card");
@@ -598,40 +620,14 @@ frappe.ui.form.on("Material Request for Biofoundry", {
             });
         }
     },
+
+    // FIX: this handler previously ran two flows (a plain one and a holiday-aware one).
+    // Both are async and both added rows, so the timeline table got duplicate rows.
+    // Only the holiday-aware flow is kept.
     list_kit_value(frm) {
-		if (!frm.doc.list_kit_value) return;
-		frm.clear_table('table_sumu');
-		frappe.call({
-			method: 'frappe.client.get',
-			args: {
-				doctype: 'Plasmid kit',
-				name: frm.doc.list_kit_value
-			},
-			callback: function(r) {
-				if (r.message) {
-
-					const timeline_data = r.message.table_muma || [];
-					let base_date = frm.doc.acceptance_date;
-
-					timeline_data.forEach((row, index) => {
-						const incrementedDate = frappe.datetime.add_days(base_date, index + 1);
-
-						frm.add_child('table_sumu', {
-							no: index + 1,
-							day: row.day,
-							date: incrementedDate,
-							activity: row.activity,
-							remark: row.remark
-						});
-					});
-					frm.refresh_field('table_sumu');
-					calculateRequiredLeadTime(frm); // Call the lead time calculation after populating the table
-				}
-			},
-            
-		});
         if (!frm.doc.list_kit_value) return;
         frm.clear_table('table_sumu');
+        frm.refresh_field('table_sumu');
 
         if (!frm.doc.acceptance_date) {
             frappe.msgprint({
@@ -694,8 +690,8 @@ frappe.ui.form.on("Material Request for Biofoundry", {
                                             frm.add_child('table_sumu', {
                                                 no: index + 1,
                                                 day: row.day,
-                                                date: workingDate, 
-                                                standard_date_overdue: workingDate, 
+                                                date: workingDate,
+                                                standard_date_overdue: workingDate,
                                                 activity: row.activity,
                                                 remark: row.remark,
                                                 status: " ",
@@ -716,13 +712,7 @@ frappe.ui.form.on("Material Request for Biofoundry", {
                 });
             }
         });
-        
-	},
-	acceptance_date(frm) {
-		// Call calculateRequiredLeadTime when acceptance_date changes
-		calculateRequiredLeadTime(frm);
-	}
-
+    }
 });
 
 // Clean up timers when navigating away
@@ -732,13 +722,110 @@ $(window).on('beforeunload', function() {
     }
 });
 
+// =====================================================================
+// Stock Available helpers
+// =====================================================================
+function mrb_get_selected_items(frm) {
+    // Collects whatever identifies the picked item(s) in the Item Detail table.
+    // If the child table uses a different fieldname for the item, add it below.
+    const selected = new Set();
+    (frm.doc.item_detail || []).forEach(row => {
+        [row.item_code, row.item, row.item_name].forEach(v => {
+            if (v) selected.add(String(v).trim());
+        });
+    });
+    return selected;
+}
+
+function mrb_render_stock_html(frm, stock_map) {
+    const field = frm.fields_dict.stock_available;
+    if (!field || !field.$wrapper) return;
+
+    const selected = mrb_get_selected_items(frm);
+    const esc = frappe.utils.escape_html;
+
+    const rows = MRB_PLASMID_ITEMS.map(it => {
+        const s = stock_map[it.item_code] || {};
+        const actual = flt(s.actual_qty);
+        const reserved = flt(s.reserved_qty);
+        const projected = flt(s.projected_qty);
+        const is_selected = selected.has(it.item_code) || selected.has(it.item_name);
+        const qty_color = actual > 0 ? "#2e7d32" : "#c62828";
+
+        return `
+            <tr ${is_selected ? 'style="background:#fff8e1; font-weight:600;"' : ""}>
+                <td>${esc(it.item_name)}${is_selected ? " &#9733;" : ""}</td>
+                <td>${esc(it.cat_no)}</td>
+                <td>${esc(it.item_code)}</td>
+                <td class="text-right" style="color:${qty_color};">${format_number(actual, null, 2)}</td>
+                <td class="text-right">${format_number(reserved, null, 2)}</td>
+                <td class="text-right">${format_number(projected, null, 2)}</td>
+                <td>${esc(s.stock_uom || "")}</td>
+            </tr>`;
+    }).join("");
+
+    field.$wrapper.html(`
+        <div style="margin-bottom:8px;"><b>Warehouse:</b> ${esc(MRB_STOCK_WAREHOUSE)}</div>
+        <div class="table-responsive">
+            <table class="table table-bordered table-sm">
+                <thead>
+                    <tr>
+                        <th>Item Name</th>
+                        <th>Cat No</th>
+                        <th>Item Code</th>
+                        <th class="text-right">Actual Qty</th>
+                        <th class="text-right">Reserved Qty</th>
+                        <th class="text-right">Projected Qty</th>
+                        <th>UOM</th>
+                    </tr>
+                </thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>
+        <div class="text-muted small">&#9733; = item selected in this request</div>
+    `);
+}
+
+function mrb_load_stock(frm) {
+    if (!frm.fields_dict.stock_available) return;
+
+    frappe.call({
+        method: "frappe.client.get_list",
+        args: {
+            doctype: "Bin",
+            fields: ["item_code", "actual_qty", "reserved_qty", "projected_qty", "stock_uom"],
+            filters: {
+                warehouse: MRB_STOCK_WAREHOUSE,
+                item_code: ["in", MRB_PLASMID_ITEMS.map(i => i.item_code)]
+            },
+            limit_page_length: 0
+        },
+        callback: function(r) {
+            const stock_map = {};
+            (r.message || []).forEach(b => { stock_map[b.item_code] = b; });
+            mrb_render_stock_html(frm, stock_map);
+        }
+    });
+}
+
+// Re-render when the item in the Item Detail child table changes.
+// Replace the fieldname(s) below with the real item field of "Biofoundary child".
+frappe.ui.form.on("Biofoundary child", {
+    item_code: function(frm) { mrb_load_stock(frm); },
+    item:      function(frm) { mrb_load_stock(frm); },
+    item_name: function(frm) { mrb_load_stock(frm); }
+});
+
+// =====================================================================
+// Job card live timers + HTML
+// =====================================================================
 function start_live_timers(frm, job_cards_data) {
     // Clear existing timers first
     if (frm.job_card_timers) {
         frm.job_card_timers.forEach(timer => clearInterval(timer));
     }
     frm.job_card_timers = [];
-    
+
     job_cards_data.forEach((jobCard, index) => {
         // Only start timer for job cards that are in progress
         if (jobCard.status === 'Work In Progress') {
@@ -747,21 +834,21 @@ function start_live_timers(frm, job_cards_data) {
             if (jobCard.time_logs && jobCard.time_logs.length > 0) {
                 activeTimeLog = jobCard.time_logs.find(log => !log.to_time);
             }
-            
+
             if (activeTimeLog) {
                 // Calculate elapsed time since the start
                 const startTime = new Date(activeTimeLog.from_time).getTime();
                 const now = new Date().getTime();
                 let initialElapsedSeconds = Math.floor((now - startTime) / 1000);
-                
+
                 // Create timer for this job card
                 const timer = setInterval(() => {
                     initialElapsedSeconds++;
                     update_timer_display(jobCard.name, initialElapsedSeconds);
                 }, 1000);
-                
+
                 frm.job_card_timers.push(timer);
-                
+
                 // Set initial time display
                 update_timer_display(jobCard.name, initialElapsedSeconds);
             }
@@ -772,28 +859,28 @@ function start_live_timers(frm, job_cards_data) {
 function update_timer_display(jobCardName, seconds) {
     // Find the timer display element for this job card
     const timerElement = $(`.job-card-item[data-job-card="${jobCardName}"] .timer-display`);
-    
+
     if (timerElement.length > 0) {
         const hours = Math.floor(seconds / 3600);
         const minutes = Math.floor((seconds % 3600) / 60);
         const secs = Math.floor(seconds % 60);
-        
+
         const timeString = `<span class="hours">${hours.toString().padStart(2, '0')}</span>:` +
                           `<span class="minutes">${minutes.toString().padStart(2, '0')}</span>:` +
                           `<span class="seconds">${secs.toString().padStart(2, '0')}</span>`;
-        
+
         timerElement.html(timeString);
     }
 }
 
-function set_job_card_html_template(frm) {
-    const html_template = `
+// Shared CSS (was duplicated in both functions below)
+const MRB_JOB_CARD_CSS = `
         <style>
             .job-cards-container {
                 font-family: Arial, sans-serif;
                 margin: 20px 0;
             }
-            
+
             .job-card-item {
                 border: 1px solid #ddd;
                 border-radius: 8px;
@@ -802,7 +889,7 @@ function set_job_card_html_template(frm) {
                 box-shadow: 0 2px 4px rgba(0,0,0,0.1);
                 overflow: hidden;
             }
-            
+
             .job-card-header {
                 background: #f8f9fa;
                 padding: 15px;
@@ -812,14 +899,14 @@ function set_job_card_html_template(frm) {
                 align-items: center;
                 flex-wrap: wrap;
             }
-            
+
             .job-card-title {
                 font-weight: bold;
                 font-size: 16px;
                 color: #333;
                 margin-bottom: 5px;
             }
-            
+
             .job-card-status {
                 padding: 4px 12px;
                 border-radius: 20px;
@@ -828,57 +915,57 @@ function set_job_card_html_template(frm) {
                 text-transform: uppercase;
                 margin-left: auto;
             }
-            
+
             .status-open { background: #e9ecef; color: #6c757d; }
-            .status-work-in-progress { 
-                background: #fff3cd; 
+            .status-work-in-progress {
+                background: #fff3cd;
                 color: #856404;
                 animation: pulse 2s infinite;
             }
             .status-completed { background: #d4edda; color: #155724; }
             .status-cancelled { background: #f8d7da; color: #721c24; }
-            
+
             @keyframes pulse {
                 0% { opacity: 1; }
                 50% { opacity: 0.7; }
                 100% { opacity: 1; }
             }
-            
+
             .job-card-body {
                 padding: 15px;
             }
-            
+
             .job-details-grid {
                 display: grid;
                 grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
                 gap: 15px;
                 margin-bottom: 15px;
             }
-            
+
             .detail-item {
                 display: flex;
                 justify-content: space-between;
                 padding: 8px 0;
                 border-bottom: 1px solid #f1f1f1;
             }
-            
+
             .detail-label {
                 font-weight: 600;
                 color: #555;
                 margin-right: 10px;
             }
-            
+
             .detail-value {
                 color: #333;
                 text-align: right;
             }
-            
+
             .progress-section {
                 margin-top: 15px;
                 padding-top: 15px;
                 border-top: 1px solid #eee;
             }
-            
+
             .progress-bar {
                 background: #e9ecef;
                 height: 8px;
@@ -886,25 +973,25 @@ function set_job_card_html_template(frm) {
                 overflow: hidden;
                 margin: 8px 0;
             }
-            
+
             .progress-fill {
                 background: linear-gradient(90deg, #28a745, #20c997);
                 height: 100%;
                 transition: width 0.3s ease;
             }
-            
+
             .progress-text {
                 font-size: 12px;
                 color: #666;
                 text-align: center;
             }
-            
+
             .time-logs-section {
                 margin-top: 15px;
                 padding-top: 15px;
                 border-top: 1px solid #eee;
             }
-            
+
             .time-log-item {
                 background: #f8f9fa;
                 padding: 10px;
@@ -912,31 +999,31 @@ function set_job_card_html_template(frm) {
                 border-radius: 4px;
                 border-left: 4px solid #007bff;
             }
-            
+
             .materials-section {
                 margin-top: 15px;
                 padding-top: 15px;
                 border-top: 1px solid #eee;
             }
-            
+
             .materials-table {
                 width: 100%;
                 border-collapse: collapse;
                 font-size: 13px;
             }
-            
+
             .materials-table th,
             .materials-table td {
                 padding: 8px;
                 text-align: left;
                 border-bottom: 1px solid #ddd;
             }
-            
+
             .materials-table th {
                 background: #f8f9fa;
                 font-weight: 600;
             }
-            
+
             .section-title {
                 font-weight: 600;
                 color: #333;
@@ -945,7 +1032,7 @@ function set_job_card_html_template(frm) {
                 text-transform: uppercase;
                 letter-spacing: 0.5px;
             }
-            
+
             .timer-display {
                 font-family: 'Courier New', monospace;
                 font-size: 20px;
@@ -959,298 +1046,90 @@ function set_job_card_html_template(frm) {
                 border: 2px solid #007bff;
                 box-shadow: 0 2px 8px rgba(0,123,255,0.2);
             }
-            
+
             .timer-display.active {
                 animation: timerGlow 2s infinite;
             }
-            
+
             @keyframes timerGlow {
-                0%, 100% { 
+                0%, 100% {
                     box-shadow: 0 2px 8px rgba(0,123,255,0.2);
                     border-color: #007bff;
                 }
-                50% { 
+                50% {
                     box-shadow: 0 2px 15px rgba(0,123,255,0.5);
                     border-color: #0056b3;
                 }
             }
-            
+
             .no-data {
                 text-align: center;
                 color: #999;
                 font-style: italic;
                 padding: 20px;
             }
-            
+
             @media (max-width: 768px) {
                 .job-details-grid {
                     grid-template-columns: 1fr;
                 }
-                
+
                 .job-card-header {
                     flex-direction: column;
                     align-items: flex-start;
                 }
-                
+
                 .job-card-status {
                     margin-left: 0;
                     margin-top: 10px;
                 }
             }
         </style>
+`;
+
+function set_job_card_html_template(frm) {
+    const html_template = MRB_JOB_CARD_CSS + `
         <div class="job-cards-container" id="jobCardsContainer">
             <div class="no-data">Loading job cards...</div>
         </div>
     `;
-    
+
     // Set the HTML template to the field
     frm.set_df_property('job_card_details', 'options', html_template);
     frm.refresh_field('job_card_details');
 }
 
 function update_job_card_html(frm, job_cards_data) {
-    let html_content = `
-        <style>
-            .job-cards-container {
-                font-family: Arial, sans-serif;
-                margin: 20px 0;
-            }
-            
-            .job-card-item {
-                border: 1px solid #ddd;
-                border-radius: 8px;
-                margin-bottom: 15px;
-                background: #fff;
-                box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-                overflow: hidden;
-            }
-            
-            .job-card-header {
-                background: #f8f9fa;
-                padding: 15px;
-                border-bottom: 1px solid #eee;
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                flex-wrap: wrap;
-            }
-            
-            .job-card-title {
-                font-weight: bold;
-                font-size: 16px;
-                color: #333;
-                margin-bottom: 5px;
-            }
-            
-            .job-card-status {
-                padding: 4px 12px;
-                border-radius: 20px;
-                font-size: 12px;
-                font-weight: 500;
-                text-transform: uppercase;
-                margin-left: auto;
-            }
-            
-            .status-open { background: #e9ecef; color: #6c757d; }
-            .status-work-in-progress { 
-                background: #fff3cd; 
-                color: #856404;
-                animation: pulse 2s infinite;
-            }
-            .status-completed { background: #d4edda; color: #155724; }
-            .status-cancelled { background: #f8d7da; color: #721c24; }
-            
-            @keyframes pulse {
-                0% { opacity: 1; }
-                50% { opacity: 0.7; }
-                100% { opacity: 1; }
-            }
-            
-            .job-card-body {
-                padding: 15px;
-            }
-            
-            .job-details-grid {
-                display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-                gap: 15px;
-                margin-bottom: 15px;
-            }
-            
-            .detail-item {
-                display: flex;
-                justify-content: space-between;
-                padding: 8px 0;
-                border-bottom: 1px solid #f1f1f1;
-            }
-            
-            .detail-label {
-                font-weight: 600;
-                color: #555;
-                margin-right: 10px;
-            }
-            
-            .detail-value {
-                color: #333;
-                text-align: right;
-            }
-            
-            .progress-section {
-                margin-top: 15px;
-                padding-top: 15px;
-                border-top: 1px solid #eee;
-            }
-            
-            .progress-bar {
-                background: #e9ecef;
-                height: 8px;
-                border-radius: 4px;
-                overflow: hidden;
-                margin: 8px 0;
-            }
-            
-            .progress-fill {
-                background: linear-gradient(90deg, #28a745, #20c997);
-                height: 100%;
-                transition: width 0.3s ease;
-            }
-            
-            .progress-text {
-                font-size: 12px;
-                color: #666;
-                text-align: center;
-            }
-            
-            .time-logs-section {
-                margin-top: 15px;
-                padding-top: 15px;
-                border-top: 1px solid #eee;
-            }
-            
-            .time-log-item {
-                background: #f8f9fa;
-                padding: 10px;
-                margin: 8px 0;
-                border-radius: 4px;
-                border-left: 4px solid #007bff;
-            }
-            
-            .materials-section {
-                margin-top: 15px;
-                padding-top: 15px;
-                border-top: 1px solid #eee;
-            }
-            
-            .materials-table {
-                width: 100%;
-                border-collapse: collapse;
-                font-size: 13px;
-            }
-            
-            .materials-table th,
-            .materials-table td {
-                padding: 8px;
-                text-align: left;
-                border-bottom: 1px solid #ddd;
-            }
-            
-            .materials-table th {
-                background: #f8f9fa;
-                font-weight: 600;
-            }
-            
-            .section-title {
-                font-weight: 600;
-                color: #333;
-                margin-bottom: 10px;
-                font-size: 14px;
-                text-transform: uppercase;
-                letter-spacing: 0.5px;
-            }
-            
-            .timer-display {
-                font-family: 'Courier New', monospace;
-                font-size: 20px;
-                font-weight: bold;
-                color: #007bff;
-                background: #f8f9fa;
-                padding: 15px;
-                border-radius: 4px;
-                text-align: center;
-                margin: 10px 0;
-                border: 2px solid #007bff;
-                box-shadow: 0 2px 8px rgba(0,123,255,0.2);
-            }
-            
-            .timer-display.active {
-                animation: timerGlow 2s infinite;
-            }
-            
-            @keyframes timerGlow {
-                0%, 100% { 
-                    box-shadow: 0 2px 8px rgba(0,123,255,0.2);
-                    border-color: #007bff;
-                }
-                50% { 
-                    box-shadow: 0 2px 15px rgba(0,123,255,0.5);
-                    border-color: #0056b3;
-                }
-            }
-            
-            .no-data {
-                text-align: center;
-                color: #999;
-                font-style: italic;
-                padding: 20px;
-            }
-            
-            @media (max-width: 768px) {
-                .job-details-grid {
-                    grid-template-columns: 1fr;
-                }
-                
-                .job-card-header {
-                    flex-direction: column;
-                    align-items: flex-start;
-                }
-                
-                .job-card-status {
-                    margin-left: 0;
-                    margin-top: 10px;
-                }
-            }
-        </style>
-        <div class="job-cards-container">
-    `;
-    
+    let html_content = MRB_JOB_CARD_CSS + `<div class="job-cards-container">`;
+
     if (!job_cards_data || job_cards_data.length === 0) {
         html_content += '<div class="no-data">No job cards found</div>';
     } else {
         job_cards_data.forEach(jobCard => {
-            const progressPercentage = jobCard.for_quantity > 0 ? 
+            const progressPercentage = jobCard.for_quantity > 0 ?
                 Math.round((jobCard.total_completed_qty / jobCard.for_quantity) * 100) : 0;
-            
+
             const statusClass = getStatusClass(jobCard.status);
-            
+
             // Check if there's an active time log (for live timer)
             let hasActiveTimer = false;
             if (jobCard.status === 'Work In Progress' && jobCard.time_logs && jobCard.time_logs.length > 0) {
                 hasActiveTimer = jobCard.time_logs.some(log => !log.to_time);
             }
-            
+
             html_content += `
                 <div class="job-card-item" data-job-card="${jobCard.name}">
                     <div class="job-card-header">
                         <div>
                             <div class="job-card-title">${jobCard.name || 'N/A'}</div>
                             <small style="color: #666;">
-                                Work Order: ${jobCard.work_order || 'N/A'} | 
+                                Work Order: ${jobCard.work_order || 'N/A'} |
                                 Operation: ${jobCard.operation || 'N/A'}
                             </small>
                         </div>
                         <span class="job-card-status ${statusClass}">${jobCard.status || 'Unknown'}</span>
                     </div>
-                    
+
                     <div class="job-card-body">
                         <div class="job-details-grid">
                             <div class="detail-item">
@@ -1278,7 +1157,7 @@ function update_job_card_html(frm, job_cards_data) {
                                 <span class="detail-value">${jobCard.process_loss_qty || 0}</span>
                             </div>
                         </div>
-                        
+
                         <div class="progress-section">
                             <div class="section-title">Progress</div>
                             <div class="progress-bar">
@@ -1288,7 +1167,7 @@ function update_job_card_html(frm, job_cards_data) {
                                 ${jobCard.total_completed_qty || 0} of ${jobCard.for_quantity || 0} completed (${progressPercentage}%)
                             </div>
                         </div>
-                        
+
                         ${hasActiveTimer ? `
                             <div class="timer-display active">
                                 <span class="hours">00</span>:
@@ -1296,7 +1175,7 @@ function update_job_card_html(frm, job_cards_data) {
                                 <span class="seconds">00</span>
                             </div>
                         ` : ''}
-                        
+
                         ${jobCard.required_items && jobCard.required_items.length > 0 ? `
                             <div class="materials-section">
                                 <div class="section-title">Required Materials</div>
@@ -1324,14 +1203,14 @@ function update_job_card_html(frm, job_cards_data) {
                                 </table>
                             </div>
                         ` : ''}
-                        
+
                         ${jobCard.time_logs && jobCard.time_logs.length > 0 ? `
                             <div class="time-logs-section">
                                 <div class="section-title">Time Logs</div>
                                 ${jobCard.time_logs.map(log => `
                                     <div class="time-log-item">
-                                        <strong>From:</strong> ${formatDateTime(log.from_time)} | 
-                                        <strong>To:</strong> ${log.to_time ? formatDateTime(log.to_time) : 'In Progress'} | 
+                                        <strong>From:</strong> ${formatDateTime(log.from_time)} |
+                                        <strong>To:</strong> ${log.to_time ? formatDateTime(log.to_time) : 'In Progress'}
                                         ${log.time_in_mins ? ` | <strong>Duration:</strong> ${log.time_in_mins} mins` : ''}
                                     </div>
                                 `).join('')}
@@ -1342,9 +1221,9 @@ function update_job_card_html(frm, job_cards_data) {
             `;
         });
     }
-    
+
     html_content += '</div>';
-    
+
     // Set the generated HTML content to the field
     frm.set_df_property('job_card_details', 'options', html_content);
     frm.refresh_field('job_card_details');
@@ -1353,7 +1232,7 @@ function update_job_card_html(frm, job_cards_data) {
 function getStatusClass(status) {
     const statusMap = {
         'Open': 'status-open',
-        'Work In Progress': 'status-work-in-progress', 
+        'Work In Progress': 'status-work-in-progress',
         'Completed': 'status-completed',
         'Cancelled': 'status-cancelled'
     };
@@ -1364,7 +1243,7 @@ function formatTime(seconds) {
     const hours = Math.floor(seconds / 3600);
     const minutes = Math.floor((seconds % 3600) / 60);
     const secs = Math.floor(seconds % 60);
-    
+
     return `<span class="hours">${hours.toString().padStart(2, '0')}</span>:` +
            `<span class="minutes">${minutes.toString().padStart(2, '0')}</span>:` +
            `<span class="seconds">${secs.toString().padStart(2, '0')}</span>`;
@@ -1375,11 +1254,14 @@ function formatDateTime(datetime) {
     return new Date(datetime).toLocaleString();
 }
 
+// =====================================================================
+// Lead time helpers
+// =====================================================================
 function validateLeadTime(frm) {
     const leadTimeDaysMap = {
         'Giga Prep (5 - 10 mg)-(10days)': 10,
-        'Maxi Prep (0.5 - 1 mg)-(10days)':10,
-        'Akta Pure (10 - 100 mg)-(15days)':15,
+        'Maxi Prep (0.5 - 1 mg)-(10days)': 10,
+        'Akta Pure (10 - 100 mg)-(15days)': 15,
         'AKTA Oligosynt (7-9 days)': 9,
         'Mermade (7-9 days)': 9,
         'Honya Biotech 192 (7-9 days)': 9,
@@ -1389,26 +1271,26 @@ function validateLeadTime(frm) {
         'Honya Biotech 192 (10-12 days)': 12,
         'Dr. Oligo (10-12 days)': 12,
     };
-    
+
     const selectedTimeline = frm.doc.standard_timeline;
     const expectedDays = leadTimeDaysMap[selectedTimeline];
-    
+
     console.log("selectedTimeline", selectedTimeline);
     console.log("expectedDays", expectedDays);
-    
+
     if (!selectedTimeline || !expectedDays) {
         console.log("No standard timeline selected or invalid timeline");
         return;
     }
-    
+
     // Extract numeric value from lead_time field (remove " Days" suffix)
     let leadTimeValue = frm.doc.lead_time;
     if (typeof leadTimeValue === 'string') {
         leadTimeValue = parseInt(leadTimeValue.replace(/\D/g, ''));
     }
-    
+
     console.log("leadTimeValue", leadTimeValue);
-    
+
     if (leadTimeValue < expectedDays) {
         frappe.msgprint({
             title: __('Invalid Lead Time'),
@@ -1423,18 +1305,18 @@ function calculateLeadTime(frm) {
     if (frm.doc.requested_from && frm.doc.required_by) {
         let requestedFrom = frappe.datetime.str_to_obj(frm.doc.requested_from);
         let requiredBy = frappe.datetime.str_to_obj(frm.doc.required_by);
-        
+
         if (requiredBy < requestedFrom) {
             frappe.msgprint(__("Required By date cannot be before Requested From date."));
             frm.set_value('lead_time', null);
             return;
         }
-        
+
         let diffInTime = requiredBy.getTime() - requestedFrom.getTime();
-        let diffInDays = Math.ceil(diffInTime / (1000 * 3600 * 24)); // Use Math.ceil for consistency
-        
+        let diffInDays = Math.ceil(diffInTime / (1000 * 3600 * 24));
+
         frm.set_value('lead_time', diffInDays + " Days");
-        
+
         // Validate the calculated lead time against standard timeline
         if (frm.doc.standard_timeline) {
             setTimeout(() => validateLeadTime(frm), 100); // Small delay to ensure field is updated
@@ -1446,34 +1328,34 @@ function calculateLeadTime(frm) {
 
 function calculateRequiredLeadTime(frm) {
     let tableData = frm.doc.table_sumu;
-    
+
     if (!tableData || tableData.length === 0) {
         frm.set_value('requested_lead_time', null);
         return;
     }
-    
+
     let lastRow = tableData[tableData.length - 1];
-    
+
     if (!lastRow.date || !frm.doc.acceptance_date) {
         frm.set_value('requested_lead_time', null);
         return;
     }
-    
+
     try {
         let lastRowDate = frappe.datetime.str_to_obj(lastRow.date);
         let acceptanceDate = frappe.datetime.str_to_obj(frm.doc.acceptance_date);
-        
+
         if (lastRowDate && acceptanceDate) {
             let timeDiff = lastRowDate.getTime() - acceptanceDate.getTime();
             let diffDays = Math.ceil(timeDiff / (1000 * 3600 * 24));
-            
+
             // Ensure the difference is not negative
             if (diffDays < 0) {
                 frappe.msgprint(__("Last row date cannot be before acceptance date."));
                 frm.set_value('requested_lead_time', null);
                 return;
             }
-            
+
             frm.set_value('requested_lead_time', diffDays + " Days");
         } else {
             frm.set_value('requested_lead_time', null);
@@ -1484,6 +1366,9 @@ function calculateRequiredLeadTime(frm) {
     }
 }
 
+// =====================================================================
+// Assignment / ToDo helpers
+// =====================================================================
 function assign_document(frm, child_row) {
     // Check if ToDo already exists
     frappe.db.get_list('ToDo', {
@@ -1552,14 +1437,13 @@ function update_todo_statuses(frm) {
                         child.created_on = frappe.datetime.now_datetime();
                         frm.refresh_field('note');
                     }
-                    
+
                     if (frappe.meta.has_field(child_row.doctype, 'todo') &&
                         (!child_row.todo || child_row.todo !== todos[0].name)) {
                         frappe.model.set_value(child_row.doctype, child_row.name, 'todo', todos[0].name);
                         console.log(`Updated todo for row ${child_row.idx} to ${todos[0].name}`);
                         changes_made = true;
                     }
-                    
 
                     if (frappe.meta.has_field(child_row.doctype, 'todo_name') &&
                         (!child_row.todo_name || child_row.todo_name !== todos[0].name)) {
@@ -1582,444 +1466,441 @@ function update_todo_statuses(frm) {
     });
 }
 
+// =====================================================================
+// Timeline date helpers
+// =====================================================================
+
+// FIX: `changedDate` was declared with const and then reassigned inside the loop,
+// which throws "Assignment to constant variable". Dates are now handled as strings.
 function updateSubsequentDates(frm, cdt, cdn) {
-	const rows = frm.doc.table_sumu || [];
-	const changedRow = locals[cdt][cdn];
-	const changedRowIdx = rows.findIndex(row => row.name === cdn);
+    const rows = frm.doc.table_sumu || [];
+    const changedRow = locals[cdt][cdn];
+    const changedRowIdx = rows.findIndex(row => row.name === cdn);
 
-	if (changedRowIdx === -1 || changedRowIdx === rows.length - 1) return;
+    if (changedRowIdx === -1 || changedRowIdx === rows.length - 1) return;
 
-	const changedDate = frappe.datetime.str_to_obj(changedRow.standard_date_overdue);
-	if (!changedDate) return;
+    let currentDate = changedRow.standard_date_overdue;
+    if (!currentDate) return;
 
-	// Step 1: Get employee holiday list
-	frappe.call({
-		method: 'frappe.client.get_value',
-		args: {
-			doctype: 'Employee',
-			filters: { user_id: frappe.session.user },
-			fieldname: 'holiday_list'
-		},
-		callback: function(empRes) {
-			if (!empRes.message || !empRes.message.holiday_list) {
-				frappe.msgprint({
-					title: __('Error'),
-					indicator: 'red',
-					message: __('No holiday list found for the employee.')
-				});
-				return;
-			}
+    // Step 1: Get employee holiday list
+    frappe.call({
+        method: 'frappe.client.get_value',
+        args: {
+            doctype: 'Employee',
+            filters: { user_id: frappe.session.user },
+            fieldname: 'holiday_list'
+        },
+        callback: function(empRes) {
+            if (!empRes.message || !empRes.message.holiday_list) {
+                frappe.msgprint({
+                    title: __('Error'),
+                    indicator: 'red',
+                    message: __('No holiday list found for the employee.')
+                });
+                return;
+            }
 
-			let holiday_list = empRes.message.holiday_list;
+            let holiday_list = empRes.message.holiday_list;
 
-			// Step 2: Get holiday dates
-			frappe.call({
-				method: 'frappe.client.get',
-				args: {
-					doctype: 'Holiday List',
-					name: holiday_list
-				},
-				callback: function(holidayRes) {
-					let holidays = (holidayRes.message.holidays || []).map(h => h.holiday_date);
+            // Step 2: Get holiday dates
+            frappe.call({
+                method: 'frappe.client.get',
+                args: {
+                    doctype: 'Holiday List',
+                    name: holiday_list
+                },
+                callback: function(holidayRes) {
+                    let holidays = (holidayRes.message.holidays || []).map(h => h.holiday_date);
 
-					// Step 3: Update subsequent dates
-					for (let i = changedRowIdx + 1; i < rows.length; i++) {
-						const daysToAdd = rows[i].day - rows[i - 1].day;
-						const newDate = getNextWorkingDate(changedDate, holidays, daysToAdd);
-						if (newDate) {
-							frappe.model.set_value(cdt, rows[i].name, 'standard_date_overdue', newDate);
-							changedDate = frappe.datetime.str_to_obj(newDate);
-						}
-					}
+                    // Step 3: Update subsequent dates
+                    for (let i = changedRowIdx + 1; i < rows.length; i++) {
+                        const daysToAdd = rows[i].day - rows[i - 1].day;
+                        const newDate = getNextWorkingDate(currentDate, holidays, daysToAdd);
+                        if (newDate) {
+                            frappe.model.set_value(cdt, rows[i].name, 'standard_date_overdue', newDate);
+                            currentDate = newDate;
+                        }
+                    }
 
-					frm.refresh_field('table_sumu');
-				}
-			});
-		}
-	});
+                    frm.refresh_field('table_sumu');
+                }
+            });
+        }
+    });
 }
 
 function updateCompletionInfo(frm, cdt, cdn) {
-	const row = locals[cdt][cdn];
-	const today = frappe.datetime.now_date();
+    const row = locals[cdt][cdn];
+    const today = frappe.datetime.now_date();
 
-	const formattedToday = frappe.datetime.str_to_user(today);
-	const formattedOriginal = row.date ? frappe.datetime.str_to_user(row.date) : null;
+    if (row.standard_date_overdue !== today) {
+        frappe.model.set_value(cdt, cdn, 'standard_date_overdue', today);
+    }
 
-	if (row.standard_date_overdue !== today) {
-		frappe.model.set_value(cdt, cdn, 'standard_date_overdue', today);
-	}
+    const newRemark = "Completed";
 
-	const newRemark = "Completed";
+    if (!row.remark || row.remark !== newRemark) {
+        frappe.model.set_value(cdt, cdn, 'remark', newRemark);
+    }
 
-	if (!row.remark || row.remark !== newRemark) {
-		frappe.model.set_value(cdt, cdn, 'remark', newRemark);
-	}
-
-	calculateRequiredLeadTime(frm);
+    calculateRequiredLeadTime(frm);
 }
 
 function updateOverdueRemarks(frm) {
-	const today = frappe.datetime.now_date();
-	const todayDate = frappe.datetime.str_to_obj(today);
-	const rows = frm.doc.table_sumu || [];
+    const today = frappe.datetime.now_date();
+    const todayDate = frappe.datetime.str_to_obj(today);
+    const rows = frm.doc.table_sumu || [];
 
-	rows.forEach(row => {
-		const isCompleted = row.status === 'Close' || row.activity_status === 'Completed';
+    rows.forEach(row => {
+        const isCompleted = row.status === 'Close' || row.activity_status === 'Completed';
 
-		if (!isCompleted && row.standard_date_overdue) {
-			const dueDate = frappe.datetime.str_to_obj(row.standard_date_overdue);
+        if (!isCompleted && row.standard_date_overdue) {
+            const dueDate = frappe.datetime.str_to_obj(row.standard_date_overdue);
 
-			if (dueDate && todayDate > dueDate) {
-				const overdueDays = frappe.datetime.get_diff(todayDate, dueDate);
-				const originalDateFormatted = frappe.datetime.str_to_user(row.date);
-				const newRemark = `${overdueDays} day(s) overdue (Original: ${originalDateFormatted})`;
+            if (dueDate && todayDate > dueDate) {
+                const overdueDays = frappe.datetime.get_diff(todayDate, dueDate);
+                const originalDateFormatted = frappe.datetime.str_to_user(row.date);
+                const newRemark = `${overdueDays} day(s) overdue (Original: ${originalDateFormatted})`;
 
-				if (!row.remark || !row.remark.includes("overdue") || row.remark !== newRemark) {
-					frappe.model.set_value(row.doctype, row.name, 'remark', newRemark);
-				}
-			} else if (row.remark && row.remark.includes("overdue")) {
-				frappe.model.set_value(row.doctype, row.name, 'remark', '');
-			}
-		}
-	});
+                if (!row.remark || !row.remark.includes("overdue") || row.remark !== newRemark) {
+                    frappe.model.set_value(row.doctype, row.name, 'remark', newRemark);
+                }
+            } else if (row.remark && row.remark.includes("overdue")) {
+                frappe.model.set_value(row.doctype, row.name, 'remark', '');
+            }
+        }
+    });
 
-	frm.refresh_field('table_sumu');
+    frm.refresh_field('table_sumu');
 }
 
+// FIX: works on date strings (YYYY-MM-DD) end to end. The old version converted to a Date
+// object and then fed it back into add_days / obj_to_str, which expect strings.
 function getNextWorkingDate(startDate, holidays, daysToAdd) {
-	if (!startDate) return null;
-	let date = frappe.datetime.str_to_obj(startDate);
-	if (!date) return null;
+    if (!startDate) return null;
 
-	let added = 0;
-	while (added < daysToAdd) {
-		date = frappe.datetime.add_days(date, 1);
-		const dateStr = frappe.datetime.obj_to_str(date);
-		if (!holidays.includes(dateStr)) {
-			added++;
-		}
-	}
-	return frappe.datetime.obj_to_str(date);
+    let dateStr = startDate;
+    let added = 0;
+    while (added < daysToAdd) {
+        dateStr = frappe.datetime.add_days(dateStr, 1);
+        if (!holidays.includes(dateStr)) {
+            added++;
+        }
+    }
+    return dateStr;
 }
 
+// =====================================================================
+// Child table: Biofoundry Job Card Detail
+// =====================================================================
 frappe.ui.form.on("Biofoundry Job Card Detail", {
-	job_card: function(frm, cdt, cdn) {
-		let row = locals[cdt][cdn];
-		if (!row.job_card) return;
+    job_card: function(frm, cdt, cdn) {
+        let row = locals[cdt][cdn];
+        if (!row.job_card) return;
 
-		frappe.call({
-			method: "frappe.client.get_value",
-			args: {
-				doctype: "Job Card",
-				filters: { name: row.job_card },
-				fieldname: ["operation", "workstation", "status"]
-			},
-			callback: function(r) {
-				if (r.message) {
-					frappe.model.set_value(cdt, cdn, "operation", r.message.operation);
-					frappe.model.set_value(cdt, cdn, "workstation", r.message.workstation);
-					frappe.model.set_value(cdt, cdn, "status", r.message.status);
-				}
-			}
-		});
-	},
+        frappe.call({
+            method: "frappe.client.get_value",
+            args: {
+                doctype: "Job Card",
+                filters: { name: row.job_card },
+                fieldname: ["operation", "workstation", "status"]
+            },
+            callback: function(r) {
+                if (r.message) {
+                    frappe.model.set_value(cdt, cdn, "operation", r.message.operation);
+                    frappe.model.set_value(cdt, cdn, "workstation", r.message.workstation);
+                    frappe.model.set_value(cdt, cdn, "status", r.message.status);
+                }
+            }
+        });
+    },
 
-	start_job: function(frm, cdt, cdn) {
-		let row = locals[cdt][cdn];
-		if (!row.job_card) {
-			frappe.msgprint(__("Please select a Job Card first"));
-			return;
-		}
+    start_job: function(frm, cdt, cdn) {
+        let row = locals[cdt][cdn];
+        if (!row.job_card) {
+            frappe.msgprint(__("Please select a Job Card first"));
+            return;
+        }
 
-		frappe.prompt([
-			{
-				fieldtype: "Datetime",
-				label: __("Start Time"),
-				fieldname: "start_time",
-				reqd: 1,
-				default: frappe.datetime.now_datetime()
-			},
-			{
-				fieldtype: "Link",
-				options: "Employee",
-				label: __("Operator"),
-				fieldname: "employee"
-			}
-		], function(data) {
-			frappe.call({
-				method: "biofoundary.biofoundary.doctype.material_request_for_biofoundry.material_request_for_biofoundry.start_job",
-				args: {
-					job_card_name: row.job_card,
-					start_time: data.start_time,
-					employee: data.employee
-				},
-				callback: function(r) {
-					if (r.message) {
-						frappe.model.set_value(cdt, cdn, "start_time", data.start_time);
-						frappe.model.set_value(cdt, cdn, "status", r.message.status);
-						frappe.show_alert({ 
-							message: __("Job started successfully"), 
-							indicator: "green" 
-						});
-						frm.refresh();
-					}
-				}
-			});
-		}, __("Start Job"), __("Start"));
-	},
+        frappe.prompt([
+            {
+                fieldtype: "Datetime",
+                label: __("Start Time"),
+                fieldname: "start_time",
+                reqd: 1,
+                default: frappe.datetime.now_datetime()
+            },
+            {
+                fieldtype: "Link",
+                options: "Employee",
+                label: __("Operator"),
+                fieldname: "employee"
+            }
+        ], function(data) {
+            frappe.call({
+                method: "biofoundary.biofoundary.doctype.material_request_for_biofoundry.material_request_for_biofoundry.start_job",
+                args: {
+                    job_card_name: row.job_card,
+                    start_time: data.start_time,
+                    employee: data.employee
+                },
+                callback: function(r) {
+                    if (r.message) {
+                        frappe.model.set_value(cdt, cdn, "start_time", data.start_time);
+                        frappe.model.set_value(cdt, cdn, "status", r.message.status);
+                        frappe.show_alert({
+                            message: __("Job started successfully"),
+                            indicator: "green"
+                        });
+                        frm.refresh();
+                    }
+                }
+            });
+        }, __("Start Job"), __("Start"));
+    },
 
-	complete_job: function(frm, cdt, cdn) {
-		let row = locals[cdt][cdn];
-		if (!row.job_card) {
-			frappe.msgprint(__("Please select a Job Card first"));
-			return;
-		}
+    complete_job: function(frm, cdt, cdn) {
+        let row = locals[cdt][cdn];
+        if (!row.job_card) {
+            frappe.msgprint(__("Please select a Job Card first"));
+            return;
+        }
 
-		// Get Job Card details to check expected start date
-		frappe.call({
-			method: "frappe.client.get",
-			args: {
-				doctype: "Job Card",
-				name: row.job_card
-			},
-			callback: function(r) {
-				if (!r.message) return;
-				
-				let job_card = r.message;
-				let expected_start_date = job_card.expected_start_date;
-				let actual_start_time = row.start_time;
-				let current_datetime = frappe.datetime.now_datetime();
-				
-				// Calculate if job started late (1 or more days)
-				let is_late_start = false;
-				let late_start_days = 0;
-				
-				if (expected_start_date && actual_start_time) {
-					let expected_start = frappe.datetime.get_datetime_as_string(expected_start_date).split(' ')[0];
-					let actual_start = frappe.datetime.get_datetime_as_string(actual_start_time).split(' ')[0];
-					let expected_start_obj = frappe.datetime.str_to_obj(expected_start);
-					let actual_start_obj = frappe.datetime.str_to_obj(actual_start);
-					
-					// Calculate days difference
-					late_start_days = frappe.datetime.get_day_diff(actual_start, expected_start);
-					
-					// Consider it late if 1 or more days
-					if (late_start_days >= 1) {
-						is_late_start = true;
-					}
-				}
-				
-				// Prepare prompt fields
-				let prompt_fields = [
-					{
-						fieldtype: "Float",
-						label: __("Completed Quantity"),
-						fieldname: "qty",
-						reqd: 1,
-						default: 1
-					},
-					{
-						fieldtype: "Datetime",
-						label: __("End Time"),
-						fieldname: "end_time",
-						reqd: 1,
-						default: current_datetime
-					},
-					{
-						fieldtype: "Section Break",
-						label: __("Completion Details")
-					}
-				];
-				
-				// Show late start alert if applicable
-				if (is_late_start) {
-					prompt_fields.push({
-						fieldtype: "HTML",
-						fieldname: "delay_info",
-						options: `<div class="alert alert-warning">
-							<strong>Late Start Alert!</strong><br>
-							Expected Start Date: ${frappe.datetime.str_to_user(expected_start_date)}<br>
-							Actual Start Date: ${frappe.datetime.str_to_user(actual_start_time)}<br>
-							Delay: ${late_start_days} day(s)
-						</div>`
-					});
-					
-					prompt_fields.push({
-						fieldtype: "Small Text",
-						label: __("Reason for Late Start"),
-						fieldname: "late_start_remark",
-						reqd: 1,
-						description: __("Please provide a reason for the delayed start (1 or more days late)")
-					});
-				}
-				
-				// // Always add general completion remark (optional)
-				// prompt_fields.push({
-				// 	fieldtype: "Small Text",
-				// 	label: is_late_start ? __("Additional Notes") : __("Completion Remark"),
-				// 	fieldname: "completion_remark",
-				// 	reqd: 0,
-				// 	description: is_late_start ? 
-				// 		__("Any additional notes about the job completion (optional)") :
-				// 		__("Add any notes or observations about the job completion (optional)")
-				// });
-				
-				frappe.prompt(prompt_fields, function(data) {
-					if (data.qty <= 0) {
-						frappe.throw(__("Quantity should be greater than 0"));
-						return;
-					}
+        // Get Job Card details to check expected start date
+        frappe.call({
+            method: "frappe.client.get",
+            args: {
+                doctype: "Job Card",
+                name: row.job_card
+            },
+            callback: function(r) {
+                if (!r.message) return;
 
-					// Build remark
-					let remark_parts = [];
-					
-					// Add late start info
-					if (is_late_start && data.late_start_remark) {
-						remark_parts.push(`Late start by ${late_start_days} day(s). Reason: ${data.late_start_remark}`);
-					}
-					
-					// Add general completion remark if provided
-					if (data.completion_remark) {
-						if (is_late_start) {
-							remark_parts.push(`Notes: ${data.completion_remark}`);
-						} else {
-							remark_parts.push(`Completed: ${data.completion_remark}`);
-						}
-					} else if (!is_late_start) {
-						remark_parts.push("Completed on time");
-					}
-					
-					// Combine all remarks
-					let existing_remark = row.remark || "";
-					let final_remark = remark_parts.join(" | ");
-					
-					if (existing_remark) {
-						final_remark = existing_remark + " | " + final_remark;
-					}
+                let job_card = r.message;
+                let expected_start_date = job_card.expected_start_date;
+                let actual_start_time = row.start_time;
+                let current_datetime = frappe.datetime.now_datetime();
 
-					frappe.call({
-						method: "biofoundary.biofoundary.doctype.material_request_for_biofoundry.material_request_for_biofoundry.complete_job_card",
-						args: {
-							job_card: row.job_card,
-							qty: data.qty,
-							end_time: data.end_time
-						},
-						callback: function(r) {
-							if (r.message) {
-								frappe.model.set_value(cdt, cdn, "end_time", data.end_time);
-								frappe.model.set_value(cdt, cdn, "completed_qty", data.qty);
-								frappe.model.set_value(cdt, cdn, "status", r.message.status);
-								
-								// Always set remark
-								frappe.model.set_value(cdt, cdn, "remark", final_remark);
-								
-								// Set delay days if late start
-								if (is_late_start) {
-									frappe.model.set_value(cdt, cdn, "days", late_start_days.toString());
-								}
-								
-								frappe.show_alert({ 
-									message: __("Job completed successfully"), 
-									indicator: "green" 
-								});
-								frm.refresh();
-							}
-						}
-					});
-				}, __("Complete Job"), __("Complete"));
-			}
-		});
-	}
+                // Calculate if job started late (1 or more days)
+                let is_late_start = false;
+                let late_start_days = 0;
+
+                if (expected_start_date && actual_start_time) {
+                    let expected_start = frappe.datetime.get_datetime_as_string(expected_start_date).split(' ')[0];
+                    let actual_start = frappe.datetime.get_datetime_as_string(actual_start_time).split(' ')[0];
+
+                    // Calculate days difference
+                    late_start_days = frappe.datetime.get_day_diff(actual_start, expected_start);
+
+                    // Consider it late if 1 or more days
+                    if (late_start_days >= 1) {
+                        is_late_start = true;
+                    }
+                }
+
+                // Prepare prompt fields
+                let prompt_fields = [
+                    {
+                        fieldtype: "Float",
+                        label: __("Completed Quantity"),
+                        fieldname: "qty",
+                        reqd: 1,
+                        default: 1
+                    },
+                    {
+                        fieldtype: "Datetime",
+                        label: __("End Time"),
+                        fieldname: "end_time",
+                        reqd: 1,
+                        default: current_datetime
+                    },
+                    {
+                        fieldtype: "Section Break",
+                        label: __("Completion Details")
+                    }
+                ];
+
+                // Show late start alert if applicable
+                if (is_late_start) {
+                    prompt_fields.push({
+                        fieldtype: "HTML",
+                        fieldname: "delay_info",
+                        options: `<div class="alert alert-warning">
+                            <strong>Late Start Alert!</strong><br>
+                            Expected Start Date: ${frappe.datetime.str_to_user(expected_start_date)}<br>
+                            Actual Start Date: ${frappe.datetime.str_to_user(actual_start_time)}<br>
+                            Delay: ${late_start_days} day(s)
+                        </div>`
+                    });
+
+                    prompt_fields.push({
+                        fieldtype: "Small Text",
+                        label: __("Reason for Late Start"),
+                        fieldname: "late_start_remark",
+                        reqd: 1,
+                        description: __("Please provide a reason for the delayed start (1 or more days late)")
+                    });
+                }
+
+                frappe.prompt(prompt_fields, function(data) {
+                    if (data.qty <= 0) {
+                        frappe.throw(__("Quantity should be greater than 0"));
+                        return;
+                    }
+
+                    // Build remark
+                    let remark_parts = [];
+
+                    // Add late start info
+                    if (is_late_start && data.late_start_remark) {
+                        remark_parts.push(`Late start by ${late_start_days} day(s). Reason: ${data.late_start_remark}`);
+                    }
+
+                    // Add general completion remark if provided
+                    if (data.completion_remark) {
+                        if (is_late_start) {
+                            remark_parts.push(`Notes: ${data.completion_remark}`);
+                        } else {
+                            remark_parts.push(`Completed: ${data.completion_remark}`);
+                        }
+                    } else if (!is_late_start) {
+                        remark_parts.push("Completed on time");
+                    }
+
+                    // Combine all remarks
+                    let existing_remark = row.remark || "";
+                    let final_remark = remark_parts.join(" | ");
+
+                    if (existing_remark) {
+                        final_remark = existing_remark + " | " + final_remark;
+                    }
+
+                    frappe.call({
+                        method: "biofoundary.biofoundary.doctype.material_request_for_biofoundry.material_request_for_biofoundry.complete_job_card",
+                        args: {
+                            job_card: row.job_card,
+                            qty: data.qty,
+                            end_time: data.end_time
+                        },
+                        callback: function(r) {
+                            if (r.message) {
+                                frappe.model.set_value(cdt, cdn, "end_time", data.end_time);
+                                frappe.model.set_value(cdt, cdn, "completed_qty", data.qty);
+                                frappe.model.set_value(cdt, cdn, "status", r.message.status);
+
+                                // Always set remark
+                                frappe.model.set_value(cdt, cdn, "remark", final_remark);
+
+                                // Set delay days if late start
+                                if (is_late_start) {
+                                    frappe.model.set_value(cdt, cdn, "days", late_start_days.toString());
+                                }
+
+                                frappe.show_alert({
+                                    message: __("Job completed successfully"),
+                                    indicator: "green"
+                                });
+                                frm.refresh();
+                            }
+                        }
+                    });
+                }, __("Complete Job"), __("Complete"));
+            }
+        });
+    }
 });
 
+// =====================================================================
+// Child table: Biofoundary Plasmid Kit (table_sumu)
+// =====================================================================
 frappe.ui.form.on('Biofoundary Plasmid Kit', {
-	date(frm, cdt, cdn) {
-		if (!frappe.user_roles.includes('Manufacturing Manager')) {
-			frappe.msgprint({
-				title: __('Permission Denied'),
-				indicator: 'red',
-				message: __('Only Manufacturing Manager can modify the date field.')
-			});
-			const row = locals[cdt][cdn];
-			frappe.model.set_value(cdt, cdn, 'date', row.__original_date || row.date);
-		} else {
-			const row = locals[cdt][cdn];
-			row.__original_date = row.date;
-			updateSubsequentDates(frm, cdt, cdn);
-		}
-		frappe.model.set_value(cdt, cdn, 'date', locals[cdt][cdn].date, () => {
-			calculateRequiredLeadTime(frm);
-		});
-	},
-	onload_post_render(frm, cdt, cdn) {
-		const row = locals[cdt][cdn];
-		row.__original_date = row.date;
-	},
+    date(frm, cdt, cdn) {
+        if (!frappe.user_roles.includes('Manufacturing Manager')) {
+            frappe.msgprint({
+                title: __('Permission Denied'),
+                indicator: 'red',
+                message: __('Only Manufacturing Manager can modify the date field.')
+            });
+            const row = locals[cdt][cdn];
+            frappe.model.set_value(cdt, cdn, 'date', row.__original_date || row.date);
+        } else {
+            const row = locals[cdt][cdn];
+            row.__original_date = row.date;
+            updateSubsequentDates(frm, cdt, cdn);
+        }
+        frappe.model.set_value(cdt, cdn, 'date', locals[cdt][cdn].date, () => {
+            calculateRequiredLeadTime(frm);
+        });
+    },
 
-	standard_date_overdue(frm, cdt, cdn) {
-		const row = locals[cdt][cdn];
+    standard_date_overdue(frm, cdt, cdn) {
+        const row = locals[cdt][cdn];
 
-		if (!frappe.user_roles.includes('Manufacturing Manager')) {
-			frappe.msgprint({
-				title: __('Permission Denied'),
-				indicator: 'red',
-				message: __('Only Manufacturing Manager can modify the date field.')
-			});
-			frappe.model.set_value(cdt, cdn, 'standard_date_overdue', row.__original_standard_date || row.standard_date_overdue);
-			return;
-		}
+        if (!frappe.user_roles.includes('Manufacturing Manager')) {
+            frappe.msgprint({
+                title: __('Permission Denied'),
+                indicator: 'red',
+                message: __('Only Manufacturing Manager can modify the date field.')
+            });
+            frappe.model.set_value(cdt, cdn, 'standard_date_overdue', row.__original_standard_date || row.standard_date_overdue);
+            return;
+        }
 
-		const previousDate = row.__original_standard_date;
-		const newDate = row.standard_date_overdue;
+        const previousDate = row.__original_standard_date;
+        const newDate = row.standard_date_overdue;
 
-		if (previousDate && previousDate !== newDate) {
-			const currentUser = frappe.session.user_fullname || frappe.session.user;
-			const remarkText = `Date changed from ${previousDate} to ${newDate} by ${currentUser}`;
+        if (previousDate && previousDate !== newDate) {
+            const currentUser = frappe.session.user_fullname || frappe.session.user;
+            const remarkText = `Date changed from ${previousDate} to ${newDate} by ${currentUser}`;
 
-			frappe.model.set_value(cdt, cdn, 'remark', remarkText).then(() => {
-				const gridRow = frm.fields_dict.table_sumu.grid.get_row(cdn);
-				if (gridRow) {
-					gridRow.toggle_editable('remark', false);
-				}
-			});
-		}
+            frappe.model.set_value(cdt, cdn, 'remark', remarkText).then(() => {
+                const gridRow = frm.fields_dict.table_sumu.grid.get_row(cdn);
+                if (gridRow) {
+                    gridRow.toggle_editable('remark', false);
+                }
+            });
+        }
 
-		row.__original_standard_date = newDate;
-		updateSubsequentDates(frm, cdt, cdn);
-		calculateRequiredLeadTime(frm);
-	},
+        row.__original_standard_date = newDate;
+        updateSubsequentDates(frm, cdt, cdn);
+        calculateRequiredLeadTime(frm);
+    },
 
-	activity_status(frm, cdt, cdn) {
-		const row = locals[cdt][cdn];
-		if (row.activity_status === 'Completed') {
-			frappe.model.set_value(cdt, cdn, 'status', 'Close');
-			updateCompletionInfo(frm, cdt, cdn);
-		}
-	},
+    activity_status(frm, cdt, cdn) {
+        const row = locals[cdt][cdn];
+        if (row.activity_status === 'Completed') {
+            frappe.model.set_value(cdt, cdn, 'status', 'Close');
+            updateCompletionInfo(frm, cdt, cdn);
+        }
+    },
 
-	status(frm, cdt, cdn) {
-		const row = locals[cdt][cdn];
-		if (row.status === 'Close') {
-			frappe.model.set_value(cdt, cdn, 'activity_status', 'Completed');
-			updateCompletionInfo(frm, cdt, cdn);
-		}
-	},
+    status(frm, cdt, cdn) {
+        const row = locals[cdt][cdn];
+        if (row.status === 'Close') {
+            frappe.model.set_value(cdt, cdn, 'activity_status', 'Completed');
+            updateCompletionInfo(frm, cdt, cdn);
+        }
+    },
 
-	onload_post_render(frm, cdt, cdn) {
-		const row = locals[cdt][cdn];
-		row.__original_standard_date = row.standard_date_overdue;
+    // FIX: onload_post_render was defined twice here; the 2nd replaced the 1st,
+    // so __original_date was never stored. Both are merged.
+    onload_post_render(frm, cdt, cdn) {
+        const row = locals[cdt][cdn];
+        row.__original_date = row.date;
+        row.__original_standard_date = row.standard_date_overdue;
 
-		if (row.remark) {
-			const gridRow = frm.fields_dict.table_sumu.grid.get_row(cdn);
-			if (gridRow) {
-				gridRow.toggle_editable('remark', false);
-			}
-		}
-	}
+        if (row.remark) {
+            const gridRow = frm.fields_dict.table_sumu.grid.get_row(cdn);
+            if (gridRow) {
+                gridRow.toggle_editable('remark', false);
+            }
+        }
+    }
 });
 
-
+// =====================================================================
+// Employee Function -> Project Code / Segment / Cost Center
+// =====================================================================
 frappe.ui.form.on("Material Request for Biofoundry", {
 
     employee_function: function(frm) {
@@ -2099,7 +1980,9 @@ frappe.ui.form.on("Material Request for Biofoundry", {
 
 });
 
-
+// =====================================================================
+// Create LVV Bank
+// =====================================================================
 function create_lvv_bank(frm) {
     frappe.confirm(
         'Are you sure you want to create an LVV Bank for this request?',

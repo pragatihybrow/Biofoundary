@@ -8,6 +8,7 @@
  "field_order": [
   "section_break_dxpm",
   "biofoundary_type",
+  "type_of_synthesis",
   "oligo_type",
   "stages",
   "employee_function",
@@ -45,6 +46,7 @@
   "from_bom",
   "bom_no",
   "company",
+  "batch_no",
   "column_break_mvbr",
   "quantity",
   "get_items",
@@ -99,6 +101,8 @@
   "activity_tab",
   "html_aeqb",
   "note",
+  "tab_break_ehrw",
+  "stock_available",
   "connections_tab",
   "amended_from"
  ],
@@ -672,6 +676,29 @@
    "fieldtype": "Link",
    "label": "Workflow State",
    "options": "Workflow State"
+  },
+  {
+   "depends_on": "eval:doc.biofoundary_type==\"Plasmid\"",
+   "fieldname": "type_of_synthesis",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Type of Synthesis",
+   "options": "\nKit Based\nChromatography Based"
+  },
+  {
+   "fieldname": "batch_no",
+   "fieldtype": "Data",
+   "label": "Batch No"
+  },
+  {
+   "fieldname": "tab_break_ehrw",
+   "fieldtype": "Tab Break",
+   "label": "\ud83d\udc41"
+  },
+  {
+   "fieldname": "stock_available",
+   "fieldtype": "HTML",
+   "label": "Stock Available"
   }
  ],
  "grid_page_length": 50,
@@ -694,11 +721,11 @@
    "table_fieldname": "name"
   }
  ],
- "modified": "2026-05-01 14:49:18.315107",
+ "modified": "2026-12-08 13:18:32.066572",
  "modified_by": "Administrator",
  "module": "Biofoundary",
  "name": "Material Request for Biofoundry",
- "naming_rule": "Expression",
+ "naming_rule": "Expression (old style)",
  "owner": "pragati@gmail.com",
  "permissions": [
   {
