@@ -1,0 +1,287 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "naming_series:",
+ "creation": "2026-05-01 12:25:37.503973",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "section_break_xyxd",
+  "amended_from",
+  "naming_series",
+  "posting_date",
+  "posting_time",
+  "column_break_pwlm",
+  "edit_posting_date_time",
+  "inspection_required",
+  "section_break_oldp",
+  "lvv_entry_type",
+  "column_break_xmrl",
+  "lvv_biofoundry_request",
+  "biofoundry_id",
+  "employee__product_section",
+  "employee_function",
+  "product_code",
+  "column_break_axog",
+  "product_stage",
+  "project_code",
+  "warehouse__function_mapping_section",
+  "source_warehouse",
+  "target_warehouse",
+  "column_break_lewf",
+  "default_source_employee_function",
+  "default_target_employee_function",
+  "accounting_dimensions_section",
+  "project",
+  "cost_center",
+  "segment",
+  "lvv_totals_section",
+  "batch_no",
+  "tuml_value",
+  "total_tu",
+  "column_break_hrut",
+  "total_vials",
+  "total_volume_ml",
+  "section_break_phpl",
+  "items"
+ ],
+ "fields": [
+  {
+   "fieldname": "section_break_xyxd",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "no_copy": 1,
+   "options": "LVV Bank",
+   "print_hide": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "default": "MAT-LVV-.YYYY.-",
+   "fieldname": "naming_series",
+   "fieldtype": "Select",
+   "label": "Series",
+   "options": "\nMAT-LVV-.YYYY.-"
+  },
+  {
+   "fieldname": "posting_date",
+   "fieldtype": "Date",
+   "label": "Posting Date",
+   "read_only_depends_on": "eval:doc.edit_posting_date_time"
+  },
+  {
+   "fieldname": "posting_time",
+   "fieldtype": "Time",
+   "label": "Posting Time",
+   "read_only_depends_on": "eval:doc.edit_posting_date_time"
+  },
+  {
+   "fieldname": "column_break_pwlm",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "fieldname": "edit_posting_date_time",
+   "fieldtype": "Check",
+   "label": "Edit Posting Date & Time"
+  },
+  {
+   "default": "0",
+   "fieldname": "inspection_required",
+   "fieldtype": "Check",
+   "label": "Inspection Required"
+  },
+  {
+   "fieldname": "section_break_oldp",
+   "fieldtype": "Section Break",
+   "label": "LVV Details"
+  },
+  {
+   "fieldname": "lvv_entry_type",
+   "fieldtype": "Select",
+   "label": "LVV Entry Type",
+   "options": "\n1\n2\n3\n4\n5"
+  },
+  {
+   "fieldname": "column_break_xmrl",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "lvv_biofoundry_request",
+   "fieldtype": "Link",
+   "label": "LVV BioFoundry Request",
+   "options": "Material Request for Biofoundry"
+  },
+  {
+   "fieldname": "biofoundry_id",
+   "fieldtype": "Data",
+   "label": "BioFoundry ID"
+  },
+  {
+   "fieldname": "employee__product_section",
+   "fieldtype": "Section Break",
+   "label": "Employee & Product"
+  },
+  {
+   "fieldname": "employee_function",
+   "fieldtype": "Link",
+   "label": "Employee Function",
+   "options": "Employee Function"
+  },
+  {
+   "fieldname": "product_code",
+   "fieldtype": "Data",
+   "label": "Product Code"
+  },
+  {
+   "fieldname": "column_break_axog",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "product_stage",
+   "fieldtype": "Data",
+   "label": "Product Stage"
+  },
+  {
+   "fieldname": "project_code",
+   "fieldtype": "Link",
+   "label": "Project Code",
+   "options": "Project"
+  },
+  {
+   "fieldname": "warehouse__function_mapping_section",
+   "fieldtype": "Section Break",
+   "label": "Warehouse & Function Mapping"
+  },
+  {
+   "fieldname": "source_warehouse",
+   "fieldtype": "Link",
+   "label": "Source Warehouse",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "target_warehouse",
+   "fieldtype": "Link",
+   "label": "Target Warehouse",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "column_break_lewf",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "default_source_employee_function",
+   "fieldtype": "Link",
+   "label": "Default Source Employee Function",
+   "options": "Employee Function"
+  },
+  {
+   "fieldname": "default_target_employee_function",
+   "fieldtype": "Link",
+   "label": "Default Target Employee Function",
+   "options": "Employee Function"
+  },
+  {
+   "fieldname": "accounting_dimensions_section",
+   "fieldtype": "Section Break",
+   "label": "Accounting Dimensions"
+  },
+  {
+   "fieldname": "project",
+   "fieldtype": "Link",
+   "label": "Project",
+   "options": "Project"
+  },
+  {
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center",
+   "options": "Cost Center"
+  },
+  {
+   "fieldname": "segment",
+   "fieldtype": "Link",
+   "label": "Segment ",
+   "options": "Segment"
+  },
+  {
+   "fieldname": "lvv_totals_section",
+   "fieldtype": "Section Break",
+   "label": "LVV Totals"
+  },
+  {
+   "fieldname": "batch_no",
+   "fieldtype": "Data",
+   "label": "Batch No",
+   "unique": 1
+  },
+  {
+   "fieldname": "tuml_value",
+   "fieldtype": "Float",
+   "label": "TU/mL Value "
+  },
+  {
+   "fieldname": "total_vials",
+   "fieldtype": "Int",
+   "label": "Total Vials "
+  },
+  {
+   "fieldname": "column_break_hrut",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "total_volume_ml",
+   "fieldtype": "Float",
+   "label": "Total Volume (mL)"
+  },
+  {
+   "fieldname": "total_tu",
+   "fieldtype": "Float",
+   "label": "Total TU",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_phpl",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "items",
+   "fieldtype": "Table",
+   "label": "Items",
+   "options": "LVV Bank CT"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "is_submittable": 1,
+ "links": [],
+ "modified": "2026-05-27 16:51:44.838627",
+ "modified_by": "Administrator",
+ "module": "Biofoundary",
+ "name": "LVV Bank",
+ "naming_rule": "By \"Naming Series\" field",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

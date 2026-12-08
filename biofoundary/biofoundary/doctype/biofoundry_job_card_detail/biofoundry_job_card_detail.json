@@ -1,0 +1,108 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-05-01 12:30:06.232701",
+ "default_view": "List",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "job_card",
+  "operation",
+  "workstation",
+  "status",
+  "completed_qty",
+  "start_time",
+  "end_time",
+  "start_job",
+  "complete_job",
+  "column_break_osyb",
+  "report"
+ ],
+ "fields": [
+  {
+   "fieldname": "job_card",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Job Card",
+   "options": "Job Card"
+  },
+  {
+   "fetch_from": "job_card.operation",
+   "fieldname": "operation",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Operation"
+  },
+  {
+   "fieldname": "workstation",
+   "fieldtype": "Link",
+   "label": "Workstation",
+   "options": "Workstation"
+  },
+  {
+   "fetch_from": "job_card.status",
+   "fetch_if_empty": 1,
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Status",
+   "options": "\nOpen\nWork In Progress\nMaterial Transferred\nOn Hold\nSubmitted\nCancelled\nCompleted"
+  },
+  {
+   "fetch_from": "job_card.total_completed_qty",
+   "fetch_if_empty": 1,
+   "fieldname": "completed_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Completed Qty"
+  },
+  {
+   "fieldname": "start_time",
+   "fieldtype": "Datetime",
+   "label": "Start Time"
+  },
+  {
+   "fieldname": "end_time",
+   "fieldtype": "Datetime",
+   "label": "End Time"
+  },
+  {
+   "fieldname": "start_job",
+   "fieldtype": "Button",
+   "in_list_view": 1,
+   "label": "Start Job"
+  },
+  {
+   "fieldname": "complete_job",
+   "fieldtype": "Button",
+   "in_list_view": 1,
+   "label": "Complete Job"
+  },
+  {
+   "fieldname": "column_break_osyb",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "doc.operation == \"HPLC, Tm\" || doc.operation == \"LC-MS\"\r\n",
+   "fieldname": "report",
+   "fieldtype": "Attach",
+   "label": "Report"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-05-01 12:30:06.232701",
+ "modified_by": "Administrator",
+ "module": "Biofoundary",
+ "name": "Biofoundry Job Card Detail",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

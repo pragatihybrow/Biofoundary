@@ -8,9 +8,14 @@
  "field_order": [
   "section_break_dxpm",
   "biofoundary_type",
+  "type_of_synthesis",
   "oligo_type",
   "stages",
+  "employee_function",
   "project",
+  "project_code",
+  "cost_center",
+  "segment",
   "purpose",
   "required_by",
   "priority",
@@ -24,6 +29,7 @@
   "created_by",
   "full_name",
   "assign_to",
+  "workflow_state",
   "section_break_soqk",
   "item_detail",
   "timeline_tab",
@@ -40,6 +46,7 @@
   "from_bom",
   "bom_no",
   "company",
+  "batch_no",
   "column_break_mvbr",
   "quantity",
   "get_items",
@@ -94,6 +101,8 @@
   "activity_tab",
   "html_aeqb",
   "note",
+  "tab_break_ehrw",
+  "stock_available",
   "connections_tab",
   "amended_from"
  ],
@@ -107,7 +116,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Biofoundry Type",
-   "options": "\nPlasmid\nOligo\nLNP\nAgriculture",
+   "options": "\nPlasmid\nOligo\nLNP\nAgriculture\nLVV",
    "reqd": 1
   },
   {
@@ -121,13 +130,13 @@
    "fieldname": "stages",
    "fieldtype": "Select",
    "label": "Stages",
-   "options": "\nR&D\nGMP Like\nGMP"
+   "options": "\nR&D\nGMP Like\nGMP\nR&D\nPreclinical\nMSAT\nProcess Development \u2013 LVV\nManufacturing\nCommercial"
   },
   {
    "fieldname": "project",
    "fieldtype": "Data",
    "label": "Project",
-   "reqd": 1
+   "read_only": 1
   },
   {
    "fieldname": "purpose",
@@ -636,6 +645,60 @@
    "print_hide": 1,
    "read_only": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "employee_function",
+   "fieldtype": "Link",
+   "label": "Employee Function",
+   "options": "Employee Function"
+  },
+  {
+   "fieldname": "project_code",
+   "fieldtype": "Link",
+   "label": "Project Code",
+   "options": "Project",
+   "reqd": 1
+  },
+  {
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center",
+   "options": "Cost Center"
+  },
+  {
+   "fieldname": "segment",
+   "fieldtype": "Link",
+   "label": "Segment",
+   "options": "Segment"
+  },
+  {
+   "fieldname": "workflow_state",
+   "fieldtype": "Link",
+   "label": "Workflow State",
+   "options": "Workflow State"
+  },
+  {
+   "depends_on": "eval:doc.biofoundary_type==\"Plasmid\"",
+   "fieldname": "type_of_synthesis",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Type of Synthesis",
+   "options": "\nKit Based\nChromatography Based"
+  },
+  {
+   "fieldname": "batch_no",
+   "fieldtype": "Data",
+   "label": "Batch No"
+  },
+  {
+   "fieldname": "tab_break_ehrw",
+   "fieldtype": "Tab Break",
+   "label": "\ud83d\udc41"
+  },
+  {
+   "fieldname": "stock_available",
+   "fieldtype": "HTML",
+   "label": "Stock Available"
   }
  ],
  "grid_page_length": 50,
@@ -658,11 +721,11 @@
    "table_fieldname": "name"
   }
  ],
- "modified": "2025-09-26 16:36:47.666741",
+ "modified": "2026-12-08 13:18:32.066572",
  "modified_by": "Administrator",
  "module": "Biofoundary",
  "name": "Material Request for Biofoundry",
- "naming_rule": "Expression",
+ "naming_rule": "Expression (old style)",
  "owner": "pragati@gmail.com",
  "permissions": [
   {
