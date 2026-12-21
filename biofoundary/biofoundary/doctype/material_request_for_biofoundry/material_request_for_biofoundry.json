@@ -6,6 +6,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "details_tab",
   "section_break_dxpm",
   "biofoundary_type",
   "type_of_synthesis",
@@ -103,6 +104,14 @@
   "note",
   "tab_break_ehrw",
   "stock_available",
+  "process_tab",
+  "process_html",
+  "process_data",
+  "summary_data",
+  "process_synced_on",
+  "process_progress",
+  "summary_tab",
+  "summary_html",
   "connections_tab",
   "amended_from"
  ],
@@ -245,6 +254,7 @@
    "depends_on": "eval: (\r\n    doc.workflow_state == \"Work In Progress\" ||\r\n    doc.workflow_state == \"Order created\" ||\r\n    doc.workflow_state == \"Transfer to QC\" ||\r\n    doc.workflow_state == \"Completed\"\r\n) && frappe.user.has_role(\"Oligo Team\") || frappe.user.has_role('Plasmid MFG')",
    "fieldname": "timeline_tab",
    "fieldtype": "Tab Break",
+   "hidden": 1,
    "label": "Timeline"
   },
   {
@@ -295,6 +305,7 @@
   {
    "fieldname": "manufacturing_planning_tab",
    "fieldtype": "Tab Break",
+   "hidden": 1,
    "label": "Manufacturing Planning"
   },
   {
@@ -487,6 +498,7 @@
   {
    "fieldname": "manufacturing_process_tab",
    "fieldtype": "Tab Break",
+   "hidden": 1,
    "label": "Manufacturing Process"
   },
   {
@@ -502,6 +514,7 @@
   {
    "fieldname": "tab_break_nzlh",
    "fieldtype": "Tab Break",
+   "hidden": 1,
    "label": "Work Order"
   },
   {
@@ -588,6 +601,7 @@
   {
    "fieldname": "job_card_tab",
    "fieldtype": "Tab Break",
+   "hidden": 1,
    "label": "Job Card"
   },
   {
@@ -617,6 +631,7 @@
   {
    "fieldname": "activity_tab",
    "fieldtype": "Tab Break",
+   "hidden": 1,
    "label": "Activity"
   },
   {
@@ -693,12 +708,62 @@
   {
    "fieldname": "tab_break_ehrw",
    "fieldtype": "Tab Break",
+   "hidden": 1,
    "label": "\ud83d\udc41"
   },
   {
    "fieldname": "stock_available",
    "fieldtype": "HTML",
    "label": "Stock Available"
+  },
+  {
+   "fieldname": "process_tab",
+   "fieldtype": "Tab Break",
+   "label": "Process"
+  },
+  {
+   "fieldname": "process_html",
+   "fieldtype": "HTML",
+   "label": "Process Html"
+  },
+  {
+   "fieldname": "summary_tab",
+   "fieldtype": "Tab Break",
+   "label": "Summary"
+  },
+  {
+   "fieldname": "summary_html",
+   "fieldtype": "HTML",
+   "label": "Summary Html"
+  },
+  {
+   "fieldname": "process_data",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "process_data"
+  },
+  {
+   "fieldname": "summary_data",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "summary_data"
+  },
+  {
+   "fieldname": "process_synced_on",
+   "fieldtype": "Datetime",
+   "hidden": 1,
+   "label": "process_synced_on"
+  },
+  {
+   "fieldname": "process_progress",
+   "fieldtype": "Percent",
+   "label": "Process Progress"
+  },
+  {
+   "fieldname": "details_tab",
+   "fieldtype": "Tab Break",
+   "hidden": 1,
+   "label": "Details"
   }
  ],
  "grid_page_length": 50,
@@ -721,7 +786,7 @@
    "table_fieldname": "name"
   }
  ],
- "modified": "2026-12-08 13:18:32.066572",
+ "modified": "2026-12-21 16:46:40.186564",
  "modified_by": "Administrator",
  "module": "Biofoundary",
  "name": "Material Request for Biofoundry",
