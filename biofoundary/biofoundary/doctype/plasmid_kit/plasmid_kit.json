@@ -1,0 +1,69 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-12-24 17:17:03.551305",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "section_break_oiuy",
+  "kit",
+  "table_muma",
+  "amended_from"
+ ],
+ "fields": [
+  {
+   "fieldname": "section_break_oiuy",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "kit",
+   "fieldtype": "Select",
+   "label": "Kit",
+   "options": "\nGiga Prep (5 - 10 mg)-(10days)\nMaxi Prep (0.5 - 1 mg)-(10days)\nAkta Pure (10 - 100 mg)-(15days)\nAKTA Oligosynt (7-9 days)\nMermade (7-9 days)\nHonya Biotech 192 (7-9 days)\nDr. Oligo (7-9 days)\nAKTA Oligosynt (10-12 days)\nMermade (10-12 days)\nHonya Biotech 192 (10-12 days)\nDr. Oligo (10-12 days)"
+  },
+  {
+   "fieldname": "table_muma",
+   "fieldtype": "Table",
+   "options": "Biofoundary Plasmid Kit"
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "no_copy": 1,
+   "options": "Plasmid kit",
+   "print_hide": 1,
+   "read_only": 1,
+   "search_index": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "is_submittable": 1,
+ "links": [],
+ "modified": "2026-12-25 16:17:48.420650",
+ "modified_by": "Administrator",
+ "module": "Biofoundary",
+ "name": "Plasmid kit",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

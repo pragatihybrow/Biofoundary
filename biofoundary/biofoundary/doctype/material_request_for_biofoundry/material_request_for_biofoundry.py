@@ -18,14 +18,10 @@ POST_APPROVAL_STATES = {
 }
 
 
-# Fields that may change after submit while the request is "Work In Progress"
-# and no Work Order is linked yet. All other fields stay protected.
 BOM_STAGE_FIELDS = (
-    # BOM selection and what it fills in
     "from_bom", "bom_no", "quantity", "company", "item", "item_name", "uom",
     "items", "operations",
     "custom_line_of_business", "custom_cost_centre", "custom_cc", "custom_person_responsible",
-    # Work Order link, saved by "Create Work Order"
     "work_order", "production_item", "production_quantity", "bom",
     "target_warehouse", "wip_warehouse",
 )
@@ -37,7 +33,6 @@ class MaterialRequestforBiofoundry(Document):
         if not before or before.get("workflow_state") != "Work In Progress" or before.get("work_order"):
             return super().validate_update_after_submit()
 
-        # Run Frappe's normal check with the old values in these fields, then put the new ones back
         new_values = {f: self.__dict__.get(f) for f in BOM_STAGE_FIELDS}
         self.__dict__.update({f: before.__dict__.get(f) for f in BOM_STAGE_FIELDS})
         try:
@@ -46,22 +41,11 @@ class MaterialRequestforBiofoundry(Document):
             self.__dict__.update(new_values)
 
     def on_update(self):
-        # runs on insert, save, submit and workflow actions
-        _safe_store(self)
+        _queue_snapshot(self.name)
 
     def on_update_after_submit(self):
-        _safe_store(self)
+        _queue_snapshot(self.name)
 
-
-# ---------------------------------------------------------------------------
-# Process / Summary  -> stored in the doctype
-#
-# Fields to add on "Material Request for Biofoundry" (all optional, hidden/read only):
-#   process_data      Long Text   (JSON of all process steps)
-#   summary_data      Long Text   (JSON of the summary)
-#   process_synced_on Datetime    (last time the snapshot changed)
-#   process_progress  Percent     (overall progress, usable in list view / reports)
-# ---------------------------------------------------------------------------
 
 def _build_process_data(doc):
     ctx = _collect_context(doc)
@@ -71,11 +55,6 @@ def _build_process_data(doc):
 
 
 def _store_process_data(doc):
-    """Compute the process + summary and save them into the doctype fields.
-
-    Uses db_set (no validations, no workflow, modified timestamp untouched) and
-    writes only when something actually changed.
-    """
     data = _build_process_data(doc)
     meta = frappe.get_meta(doc.doctype)
 
@@ -108,21 +87,25 @@ def _store_process_data(doc):
     return data
 
 
-def _safe_store(doc):
-    """Never let a snapshot problem block saving the real document."""
-    try:
-        _store_process_data(doc)
-    except Exception:
-        frappe.log_error(title=f"Biofoundry process sync failed: {doc.name}")
+def _queue_snapshot(name):
+    frappe.enqueue(
+        refresh_snapshot,
+        queue="short",
+        job_id=f"bf-snapshot::{name}",
+        deduplicate=True,
+        enqueue_after_commit=True,
+        name=name,
+    )
+
+
+def refresh_snapshot(name):
+    if frappe.db.exists(BF_DOCTYPE, name):
+        _store_process_data(frappe.get_doc(BF_DOCTYPE, name))
 
 
 @frappe.whitelist()
 def get_process_data(name, refresh=1):
-    """Return {"stages", "summary", "synced_on"} for process_html and summary_html.
 
-    refresh=1 (default): recompute from live data and update the stored fields.
-    refresh=0: return what is already stored (falls back to recompute if empty).
-    """
     doc = frappe.get_doc(BF_DOCTYPE, name)
     doc.check_permission("read")
 
@@ -141,7 +124,6 @@ def get_process_data(name, refresh=1):
 # ---------------------------------------------------------------------------
 
 def _find_requests(doc):
-    """Names of Material Request for Biofoundry documents affected by `doc`."""
     names = set()
 
     def by(field, values):
@@ -186,34 +168,27 @@ def _find_requests(doc):
 
 
 def update_from_linked_doc(doc, method=None):
-    """doc_events handler for Material Request, Purchase Order, Stock Entry, Work Order, Job Card."""
-    try:
-        for name in _find_requests(doc):
-            _store_process_data(frappe.get_doc(BF_DOCTYPE, name))
-    except Exception:
-        frappe.log_error(title=f"Biofoundry process sync failed from {doc.doctype} {doc.name}")
+   
+    for name in _find_requests(doc):
+        _queue_snapshot(name)
 
 
 def sync_all_process_data():
-    """One-time backfill:  bench --site <site> execute <dotted.path>.sync_all_process_data"""
     for name in frappe.get_all(BF_DOCTYPE, filters={"docstatus": ["<", 2]}, pluck="name"):
         _store_process_data(frappe.get_doc(BF_DOCTYPE, name))
     frappe.db.commit()
 
 
 def _sync_for_job_card(job_card_name):
-    """Refresh the snapshot after start_job / complete_job_card, in case the Job Card hooks are not wired."""
     update_from_linked_doc(frappe.get_doc("Job Card", job_card_name))
     frappe.db.commit()
 
 
 def _s(value):
-    """date / datetime -> plain string for JSON ('YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS')."""
     return str(value)[:19] if value else None
 
 
 def _workflow_events(doc):
-    """Workflow state changes from the Version log (track_changes is on for this doctype)."""
     versions = frappe.get_all(
         "Version",
         filters={"ref_doctype": doc.doctype, "docname": doc.name},
@@ -233,15 +208,13 @@ def _workflow_events(doc):
                     {"state": change[2], "user": get_fullname(v.owner), "on": v.creation}
                 )
 
-    # State the document was created in (insert does not write a Version row)
     if initial_state:
         events.insert(
             0,
             {"state": initial_state, "user": get_fullname(doc.owner), "on": doc.creation},
         )
 
-    # Make sure the current state is always the last step (the Version row for the
-    # save that is running right now may not be written yet).
+   
     state = doc.get("workflow_state")
     if state and (not events or events[-1]["state"] != state):
         events.append(
@@ -775,7 +748,6 @@ def _build_summary(doc, ctx, stages):
 # ---------------------------------------------------------------------------
 
 def _transfer_info(work_order):
-    """Transfer status of a Work Order (items, quantities, stock at source)."""
     wo = frappe.db.get_value(
         "Work Order",
         work_order,
@@ -834,7 +806,6 @@ def _transfer_info(work_order):
 
 @frappe.whitelist()
 def get_transfer_status(name):
-    """Material transfer status of the Work Order linked to a request."""
     doc = frappe.get_doc(BF_DOCTYPE, name)
     doc.check_permission("read")
     if not doc.get("work_order"):
@@ -843,8 +814,6 @@ def get_transfer_status(name):
 
 
 def _fill_dimensions(se, doc):
-    """Copy Cost Centre / Project / Segment from the Biofoundry request into the Stock Entry
-    (header fields are found by label, so custom fieldnames do not matter)."""
     wanted = {
         "cost centre": doc.get("cost_center"),
         "cost center": doc.get("cost_center"),
@@ -856,7 +825,6 @@ def _fill_dimensions(se, doc):
         if wanted.get(label) and df.fieldtype in ("Link", "Data", "Select"):
             se.set(df.fieldname, wanted[label])
 
-    # standard child-table fields, in case they are mandatory on the rows
     for row in se.get("items") or []:
         if doc.get("cost_center") and not row.get("cost_center"):
             row.cost_center = doc.cost_center
@@ -864,22 +832,37 @@ def _fill_dimensions(se, doc):
             row.project = doc.project_code
 
 
-@frappe.whitelist()
+
+@frappe.whitelist(methods=["POST"])
 def transfer_materials(name):
-    """Create + submit a 'Material Transfer for Manufacture' Stock Entry
-    (source warehouses -> Work-in-Progress warehouse) for the pending Work Order qty."""
+    frappe.db.commit()
+    locked = frappe.db.sql(
+        f"SELECT work_order FROM `tab{BF_DOCTYPE}` WHERE name = %s FOR UPDATE",
+        (name,),
+        as_dict=True,
+    )
+    if not locked:
+        frappe.throw(_("Biofoundry request {0} not found.").format(name))
+
+    work_order = locked[0].work_order
+    if work_order:
+        frappe.db.sql(
+            "SELECT name FROM `tabWork Order` WHERE name = %s FOR UPDATE",
+            (work_order,),
+        )
+
     doc = frappe.get_doc(BF_DOCTYPE, name)
     doc.check_permission("read")
     frappe.has_permission("Stock Entry", "create", throw=True)
 
-    if not doc.get("work_order"):
+    if not work_order:
         frappe.throw(_("Create the Work Order first."))
+    info = _transfer_info(work_order)
 
-    info = _transfer_info(doc.work_order)
     if info["docstatus"] != 1:
-        frappe.throw(_("Work Order {0} is not submitted.").format(info["work_order"]))
+        frappe.throw(_("Work Order {0} is not submitted.").format(work_order))
     if info["work_order_status"] in ("Stopped", "Cancelled", "Completed"):
-        frappe.throw(_("Work Order {0} is {1}.").format(info["work_order"], info["work_order_status"]))
+        frappe.throw(_("Work Order {0} is {1}.").format(work_order, info["work_order_status"]))
     if info["skip_transfer"]:
         frappe.throw(_("Material transfer is not required for this Work Order."))
     if info["pending_qty"] <= 0:
@@ -889,27 +872,79 @@ def transfer_materials(name):
 
     from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry
 
-    # NOTE: purpose is "Material Transfer for Manufacture" (not "...Manufacturing")
-    se_dict = make_stock_entry(info["work_order"], "Material Transfer for Manufacture", info["pending_qty"])
-    se = frappe.get_doc(se_dict)
+    pending_qty = info["pending_qty"]
+    se = frappe.get_doc(
+        make_stock_entry(work_order, "Material Transfer for Manufacture", pending_qty)
+    )
     if not se.get("items"):
-        frappe.throw(_("No items found to transfer for Work Order {0}.").format(info["work_order"]))
+        frappe.throw(_("No items found to transfer for Work Order {0}.").format(work_order))
 
     _fill_dimensions(se, doc)
-
     se.insert()
     se.submit()
+
+    _queue_snapshot(name)
     frappe.db.commit()
 
-    # Stock Entry hook may not be wired - refresh the snapshot by hand
-    _safe_store(frappe.get_doc(BF_DOCTYPE, name))
-    frappe.db.commit()
+    return {"stock_entry": se.name, "transferred_qty": pending_qty}
 
-    return {"stock_entry": se.name, "transferred_qty": info["pending_qty"]}
+
+@frappe.whitelist(methods=["POST"])
+def create_work_order(name, qty, fg_warehouse, wip_warehouse):
+    from erpnext.manufacturing.doctype.work_order.work_order import make_work_order
+
+    doc = frappe.get_doc(BF_DOCTYPE, name, for_update=True)
+    doc.check_permission("write")
+    frappe.has_permission("Work Order", "create", throw=True)
+    frappe.has_permission("Work Order", "submit", throw=True)
+
+    if doc.get("work_order"):
+        frappe.throw(_("Work Order {0} already exists for this request.").format(doc.work_order))
+    if doc.docstatus == 2 or doc.get("workflow_state") != "Work In Progress":
+        frappe.throw(_("Work Order can be created only when the request is in Work In Progress."))
+    if not doc.get("bom_no"):
+        frappe.throw(_("Select a BOM and save the request first."))
+
+    qty = flt(qty)
+    if qty <= 0:
+        frappe.throw(_("Qty to Manufacture must be greater than 0."))
+
+    bom = frappe.db.get_value("BOM", doc.bom_no, ["item", "company", "docstatus", "is_active"], as_dict=True)
+    if not bom or bom.docstatus != 1 or not bom.is_active:
+        frappe.throw(_("BOM {0} is not submitted and active.").format(doc.bom_no))
+
+    # qty=0 so that nothing is fetched before the BOM's company is set
+    wo = make_work_order(bom_no=doc.bom_no, item=bom.item, qty=0)
+    wo.update(
+        {
+            "company": bom.company,
+            "project": doc.get("project_code"),
+            "qty": qty,
+            "use_multi_level_bom": 1,
+            "fg_warehouse": fg_warehouse,
+            "wip_warehouse": wip_warehouse,
+        }
+    )
+    wo.get_items_and_operations_from_bom()
+    wo.insert()
+    wo.submit()
+
+    doc.update(
+        {
+            "work_order": wo.name,
+            "production_item": wo.production_item,
+            "production_quantity": wo.qty,
+            "bom": wo.bom_no,
+            "target_warehouse": wo.fg_warehouse,
+            "wip_warehouse": wo.wip_warehouse,
+        }
+    )
+    doc.save()
+
+    return {"work_order": wo.name}
 
 
 def _check_material_transferred(job_card):
-    """Block starting a job until the material is in the WIP warehouse."""
     if not job_card.get("work_order"):
         return
     info = _transfer_info(job_card.work_order)
@@ -927,24 +962,19 @@ def _check_material_transferred(job_card):
 # ---------------------------------------------------------------------------
 
 def _open_time_log(job_card):
-    """The running time log (no end time), if any."""
     return next((log for log in reversed(job_card.get("time_logs") or []) if not log.to_time), None)
 
 
 def reset_draft_process_loss(doc, method=None):
-    """doc_events -> Job Card -> before_save.
 
-    ERPNext counts the pending qty as process loss on every draft save.
-    For Biofoundry jobs that qty is only pending, so keep the loss at 0.
-    """
-    if doc.docstatus != 0 or not doc.get("work_order"):
+    if doc.docstatus != 0 or not doc.flags.bf_keep_zero_loss or not doc.get("work_order"):
         return
 
     if frappe.db.exists(BF_DOCTYPE, {"work_order": doc.work_order, "docstatus": ["<", 2]}):
         doc.process_loss_qty = 0
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def start_job(job_card_name, start_time, employee=None):
     """Start (or resume) a Job Card by adding a time log."""
     job_card = frappe.get_doc("Job Card", job_card_name)
@@ -952,7 +982,6 @@ def start_job(job_card_name, start_time, employee=None):
     if job_card.docstatus != 0:
         frappe.throw(_("Job Card {0} is already submitted or cancelled.").format(job_card.name))
 
-    # material must be moved to WIP first
     _check_material_transferred(job_card)
 
     if _open_time_log(job_card):
@@ -964,7 +993,7 @@ def start_job(job_card_name, start_time, employee=None):
     if not job_card.actual_start_date:
         job_card.actual_start_date = start_time
 
-    # ERPNext sets the status itself on save
+    job_card.flags.bf_keep_zero_loss = True
     job_card.save(ignore_version=True)
     frappe.db.commit()
 
@@ -973,9 +1002,9 @@ def start_job(job_card_name, start_time, employee=None):
     return {"status": job_card.status, "actual_start_date": job_card.actual_start_date}
 
 
-@frappe.whitelist()
-def complete_job_card(job_card, qty: float, end_time: str):
-    """Record completed qty. The Job Card is submitted (Completed) only when the full qty is done."""
+@frappe.whitelist(methods=["POST"])
+def complete_job_card(job_card, qty: float, end_time: str, process_loss_qty: float = 0):
+    
     jc = frappe.get_doc("Job Card", job_card)
 
     if jc.docstatus != 0:
@@ -986,34 +1015,45 @@ def complete_job_card(job_card, qty: float, end_time: str):
         frappe.throw(_("Start the job first."))
 
     end_time = get_datetime(end_time)
-    qty = flt(qty)
-    # ERPNext fills process_loss_qty with the unfinished qty on every draft save,
-    # so it must not be subtracted here
+    qty = flt(qty, jc.precision("total_completed_qty"))
+    loss = flt(process_loss_qty, jc.precision("process_loss_qty"))
     remaining = flt(jc.for_quantity) - flt(jc.total_completed_qty)
 
-    if qty <= 0:
-        frappe.throw(_("Completed Quantity must be greater than 0."))
-    if qty > remaining + 1e-9:
-        frappe.throw(_("Only {0} is pending on this Job Card.").format(f"{remaining:g}"))
+    if qty < 0 or loss < 0:
+        frappe.throw(_("Completed Quantity and Process Loss cannot be negative."))
+    if qty + loss <= 0:
+        frappe.throw(_("Enter a Completed Quantity or a Process Loss."))
+    if qty + loss > remaining + 1e-9:
+        frappe.throw(
+            _("Completed Quantity plus Process Loss cannot exceed the pending {0}.").format(f"{remaining:g}")
+        )
     if end_time < get_datetime(log.from_time):
         frappe.throw(_("End Time cannot be before Start Time."))
+
+    full = qty + loss >= remaining - 1e-9
+    if loss and not full:
+        frappe.throw(
+            _("Enter Process Loss only when closing the job: Completed Quantity plus Process Loss "
+              "must equal the pending {0}.").format(f"{remaining:g}")
+        )
 
     log.to_time = end_time
     log.completed_qty = qty
     jc.job_started = 0
-
-    full = qty >= remaining - 1e-9
     jc.actual_end_date = end_time if full else None
+    jc.process_loss_qty = loss
 
     if full:
-        # submit does not run before_save, so the loss stored by an earlier draft
-        # save is still there and must be cleared here
-        jc.process_loss_qty = 0
         jc.submit()  # Completed, and updates the Work Order operation
     else:
+        jc.flags.bf_keep_zero_loss = True
         jc.save()  # stays open for the remaining qty
 
     frappe.db.commit()
     _sync_for_job_card(jc.name)
 
-    return {"status": jc.status, "total_completed_qty": jc.total_completed_qty}
+    return {
+        "status": jc.status,
+        "total_completed_qty": jc.total_completed_qty,
+        "process_loss_qty": jc.process_loss_qty,
+    }

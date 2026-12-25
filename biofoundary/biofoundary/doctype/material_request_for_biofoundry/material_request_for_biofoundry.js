@@ -16,11 +16,25 @@ frappe.ui.form.on(BF, {
         frm.bf_doc = frm.docname;
         // also lock the standard BOM fields outside "Work In Progress"
         frm.toggle_enable(["from_bom", "bom_no"], bf_bom_open(frm));
+        // BOM items are only a preview: the Work Order is built from the BOM
+        frm.toggle_enable(["items"], false);
         bf_styles();
         bf_render(frm);
         bf_summary(frm);
     },
+    // a different BOM or quantity makes the preview out of date
+    bom_no: bf_clear_preview,
+    quantity: bf_clear_preview,
 });
+
+function bf_clear_preview(frm) {
+    if (!bf_bom_open(frm) || !(frm.doc.items || []).length) return;
+    frm.clear_table("items");
+    frm.clear_table("operations");
+    frm.refresh_field("items");
+    frm.refresh_field("operations");
+    bf_render(frm);
+}
 
 const BF_COLORS = ["#7c3aed", "#0891b2", "#d97706", "#0d9488", "#db2777", "#059669"];
 
@@ -213,7 +227,7 @@ async function bf_table(frm, $page, fieldname, title, columns) {
     if (columns) fields = columns.map((c) => fields.find((f) => f.fieldname === c)).filter(Boolean);
     else if (fields.some((f) => f.in_list_view)) fields = fields.filter((f) => f.in_list_view || f.reqd);
 
-    const editable = fieldname === "items" ? bf_bom_open(frm) : frm.doc.docstatus === 0;
+    const editable = fieldname !== "items" && frm.doc.docstatus === 0;
     $page.append(`<div class="bf-h">${__(title)}</div>`);
     const $table = $(`<div class="table-responsive" style="overflow:visible">
         <table class="table table-bordered bf-table">
@@ -263,7 +277,8 @@ async function bf_step_items(frm, $page) {
         $(`<button type="button" class="btn btn-sm btn-primary">${__("Get items")}</button>`)
             .appendTo($page).on("click", () => bf_get_items(frm));
     }
-    await bf_table(frm, $page, "items", "BOM items", ["item_code", "qty", "uom", "s_warehouse", "t_warehouse"]);
+    $page.append(`<div class="bf-note">${__("Preview only. The Work Order takes items and quantities from the BOM, and source warehouses from the BOM or item defaults. To change them, correct the BOM or item master. After changing the BOM or quantity, click Get items again.")}</div>`);
+    await bf_table(frm, $page, "items", "BOM items (preview)", ["item_code", "item_name", "qty", "uom"]);
 }
 
 async function bf_get_items(frm) {
@@ -316,36 +331,42 @@ function bf_step_work_order(frm, $page) {
         $page.append(`<p class="text-muted">${__("Select a BOM in step 2 and save first.")}</p>`);
         return;
     }
-    $(`<button type="button" class="btn btn-default btn-sm" style="margin-right:8px">${__("Edit items")}</button>`)
+    $(`<button type="button" class="btn btn-default btn-sm" style="margin-right:8px">${__("Back to BOM")}</button>`)
         .appendTo($page).on("click", () => { frm.bf_step = 1; bf_render(frm); });
     $(`<button type="button" class="btn btn-primary btn-sm">${__("Create Work Order")}</button>`)
         .appendTo($page).on("click", () => bf_make_work_order(frm));
 }
 
-function bf_make_work_order(frm) {
+async function bf_make_work_order(frm) {
+    if (frm.is_dirty()) {
+        frappe.throw(__("Please save the request before creating the Work Order."));
+    }
+    if (!(flt(frm.doc.quantity) > 0) || !(frm.doc.items || []).length) {
+        frappe.throw(__("In step 2, enter a quantity, click Get items and save."));
+    }
+    // warehouses must belong to the same company as the Work Order (the BOM's company)
+    const company = (await frappe.db.get_value("BOM", frm.doc.bom_no, "company")).message.company;
     const warehouse = (fieldname, label) => ({
         fieldname, label, fieldtype: "Link", options: "Warehouse", reqd: 1,
-        get_query: () => ({ filters: { company: frm.doc.company, is_group: 0 } }),
+        get_query: () => ({ filters: { company, is_group: 0 } }),
     });
     frappe.prompt([
-        { fieldname: "qty", label: __("Qty to Manufacture"), fieldtype: "Float", reqd: 1, default: flt(frm.doc.quantity) || 1 },
+        { fieldname: "qty", label: __("Qty to Manufacture"), fieldtype: "Float", reqd: 1, read_only: 1, default: flt(frm.doc.quantity) },
         warehouse("fg_warehouse", __("Target Warehouse")),
         warehouse("wip_warehouse", __("Work-in-Progress Warehouse")),
     ], async (v) => {
-        const bom = await frappe.db.get_doc("BOM", frm.doc.bom_no);
-        const draft = (await frappe.call({
-            method: "erpnext.manufacturing.doctype.work_order.work_order.make_work_order",
-            args: { item: bom.item, bom_no: bom.name, qty: v.qty, use_multi_level_bom: 1 },
-        })).message;
-        Object.assign(draft, { fg_warehouse: v.fg_warehouse, wip_warehouse: v.wip_warehouse });
-        const saved = (await frappe.call({ method: "frappe.client.insert", args: { doc: draft }, freeze: true })).message;
-        await frappe.call({ method: "frappe.client.submit", args: { doc: saved }, freeze: true });
-
-        await frm.set_value({
-            work_order: saved.name, production_item: saved.production_item, production_quantity: saved.qty,
-            bom: saved.bom_no, target_warehouse: v.fg_warehouse, wip_warehouse: v.wip_warehouse,
+        const r = await frappe.call({
+            method: BF_API + "create_work_order",
+            args: { name: frm.docname, qty: v.qty, fg_warehouse: v.fg_warehouse, wip_warehouse: v.wip_warehouse },
+            freeze: true,
+            freeze_message: __("Creating Work Order..."),
         });
-        await bf_save(frm);
+        if (r.message) {
+            frappe.show_alert({ message: __("Work Order {0} created", [r.message.work_order]), indicator: "green" });
+        }
+        // refresh re-detects the stage and moves on
+        frm.bf_step = null;
+        await frm.reload_doc();
     }, __("Create Work Order"), __("Create"));
 }
 
@@ -471,14 +492,21 @@ async function bf_step_job_cards(frm, $page) {
 
 function bf_job_action(frm, card, running) {
     const time = { fieldname: "time", label: __(running ? "End Time" : "Start Time"), fieldtype: "Datetime", reqd: 1, default: frappe.datetime.now_datetime() };
-    const other = running
-        ? { fieldname: "qty", label: __("Completed Quantity"), fieldtype: "Float", reqd: 1, default: flt(card.for_quantity) - flt(card.total_completed_qty) }
-        : { fieldname: "employee", label: __("Operator"), fieldtype: "Link", options: "Employee" };
-    frappe.prompt([time, other], async (v) => {
+    const pending = flt(card.for_quantity) - flt(card.total_completed_qty);
+    const others = running
+        ? [
+            { fieldname: "qty", label: __("Completed Quantity"), fieldtype: "Float", reqd: 1, default: pending },
+            {
+                fieldname: "loss", label: __("Process Loss Quantity"), fieldtype: "Float", default: 0,
+                description: __("Pending: {0}. Enter loss only when closing the job (completed + loss = pending).", [pending]),
+            },
+        ]
+        : [{ fieldname: "employee", label: __("Operator"), fieldtype: "Link", options: "Employee" }];
+    frappe.prompt([time, ...others], async (v) => {
         await frappe.call({
             method: BF_API + (running ? "complete_job_card" : "start_job"),
             args: running
-                ? { job_card: card.name, qty: v.qty, end_time: v.time }
+                ? { job_card: card.name, qty: v.qty, end_time: v.time, process_loss_qty: v.loss || 0 }
                 : { job_card_name: card.name, start_time: v.time, employee: v.employee },
             freeze: true,
         });

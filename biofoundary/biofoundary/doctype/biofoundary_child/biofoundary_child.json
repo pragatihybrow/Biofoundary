@@ -1,0 +1,160 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-12-24 17:14:33.930434",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "item",
+  "item_name",
+  "qty",
+  "custom_uom",
+  "oligo_type_copy",
+  "oligo_bank",
+  "name1",
+  "sequence_1",
+  "length_1",
+  "sequence_2",
+  "length_2",
+  "remark",
+  "greater_sequence_1",
+  "greater_sequence_2",
+  "tag_modification_1",
+  "tag_modificatio_2",
+  "purity"
+ ],
+ "fields": [
+  {
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Item",
+   "options": "Item"
+  },
+  {
+   "fetch_from": "item.item_name",
+   "fieldname": "item_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Item Name"
+  },
+  {
+   "fieldname": "qty",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "QTY"
+  },
+  {
+   "fetch_from": "item.stock_uom",
+   "fieldname": "custom_uom",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "UOM"
+  },
+  {
+   "fieldname": "oligo_type_copy",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Oligo Type Copy"
+  },
+  {
+   "fieldname": "oligo_bank",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Oligo Bank",
+   "mandatory_depends_on": "eval: doc.oligo_type_copy\r\n",
+   "options": "Oligo Bank"
+  },
+  {
+   "fetch_from": "oligo_bank.name1",
+   "fieldname": "name1",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Name"
+  },
+  {
+   "fetch_from": "oligo_bank.sequence_1",
+   "fieldname": "sequence_1",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Sequence 1"
+  },
+  {
+   "fetch_from": "oligo_bank.length_1",
+   "fieldname": "length_1",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Length 1"
+  },
+  {
+   "fetch_from": "oligo_bank.sequence_2",
+   "fieldname": "sequence_2",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Sequence 2"
+  },
+  {
+   "fetch_from": "oligo_bank.length_2",
+   "fieldname": "length_2",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Length 2"
+  },
+  {
+   "fieldname": "remark",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Remark"
+  },
+  {
+   "fetch_from": "oligo_bank.greater_sequence_1",
+   "fieldname": "greater_sequence_1",
+   "fieldtype": "Text Editor",
+   "hidden": 1,
+   "label": "Greater Sequence 1"
+  },
+  {
+   "fetch_from": "oligo_bank.greater_sequence_2",
+   "fieldname": "greater_sequence_2",
+   "fieldtype": "Text Editor",
+   "hidden": 1,
+   "label": "Greater sequence 2"
+  },
+  {
+   "fetch_from": "oligo_bank.tag__modification",
+   "fieldname": "tag_modification_1",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Tag Modification 1"
+  },
+  {
+   "fetch_from": "oligo_bank.tag__modification_2",
+   "fieldname": "tag_modificatio_2",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Tag Modification 2"
+  },
+  {
+   "fetch_from": "oligo_bank.purity",
+   "fieldname": "purity",
+   "fieldtype": "Data",
+   "label": "Purity"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-25 16:17:31.163786",
+ "modified_by": "Administrator",
+ "module": "Biofoundary",
+ "name": "Biofoundary child",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}
