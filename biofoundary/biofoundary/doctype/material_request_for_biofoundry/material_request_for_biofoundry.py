@@ -4,18 +4,10 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.model.workflow import get_workflow_name
 from frappe.utils import cint, date_diff, flt, get_datetime, get_fullname, now_datetime, today
 
 BF_DOCTYPE = "Material Request for Biofoundry"
-
-POST_APPROVAL_STATES = {
-    "Accepted from Oligo Head",
-    "Pending from Operator",
-    "Work In Progress",
-    "Order created",
-    "Transfer to QC",
-    "Completed",
-}
 
 
 BOM_STAGE_FIELDS = (
@@ -27,7 +19,37 @@ BOM_STAGE_FIELDS = (
 )
 
 
+# {Biofoundry request fieldname: target fieldname}
+# Use fieldnames, never labels. Verify them in the DocType meta of the site.
+STOCK_ENTRY_FIELDS = {
+    "cost_center": "cost_center",
+    "project_code": "project",
+    "segment": "segment",
+}
+STOCK_ENTRY_ITEM_FIELDS = {
+    "cost_center": "cost_center",
+    "project_code": "project",
+    "segment": "segment",
+}
+
+
 class MaterialRequestforBiofoundry(Document):
+    def before_validate(self):
+        self._keep_stored_progress()
+
+    def before_update_after_submit(self):
+        self._keep_stored_progress()
+
+    def before_cancel(self):
+        self._keep_stored_progress()
+
+    def _keep_stored_progress(self):
+        """process_progress is set only by the background job. An open form can hold an
+        older value, which must not be saved back (or block an update after submit)."""
+        before = self.get_doc_before_save()
+        if before:
+            self.process_progress = before.get("process_progress")
+
     def validate_update_after_submit(self):
         before = self.get_doc_before_save()
         if not before or before.get("workflow_state") != "Work In Progress" or before.get("work_order"):
@@ -47,6 +69,46 @@ class MaterialRequestforBiofoundry(Document):
         _queue_snapshot(self.name)
 
 
+def _norm_state(state):
+    return " ".join((state or "").split())
+
+
+def _state_groups():
+   
+    workflow_name = get_workflow_name(BF_DOCTYPE)
+    if not workflow_name:
+        return {"approval": set(), "post_approval": set(), "completed": set()}
+
+    workflow = frappe.get_cached_doc("Workflow", workflow_name)
+    initial = _norm_state(workflow.states[0].state)
+
+    used, pending = set(), set()
+    for t in workflow.transitions:
+        state, next_state = _norm_state(t.state), _norm_state(t.next_state)
+        used.update((state, next_state))
+        if state == initial:
+            pending.add(next_state)
+
+    completed = {_norm_state(s.state) for s in workflow.states if cint(s.doc_status) == 1}
+    rejected = {s for s in used if "reject" in s.lower()}
+
+    return {
+        "approval": used - {initial},
+        "post_approval": (used - pending - rejected - {initial}) | completed,
+        "completed": completed,
+    }
+
+
+def _is_completed(state):
+    return _norm_state(state) in _state_groups()["completed"]
+
+
+@frappe.whitelist()
+def get_workflow_states():
+    frappe.has_permission(BF_DOCTYPE, "read", throw=True)
+    return {key: sorted(values) for key, values in _state_groups().items()}
+
+
 def _build_process_data(doc):
     ctx = _collect_context(doc)
     stages = _build_stages(doc, ctx)
@@ -54,37 +116,20 @@ def _build_process_data(doc):
     return {"stages": stages, "summary": summary}
 
 
-def _store_process_data(doc):
-    data = _build_process_data(doc)
-    meta = frappe.get_meta(doc.doctype)
+def _store_progress(doc):
+    """Store only process_progress, for use in reports.
 
-    stored = frappe.db.get_value(
-        doc.doctype, doc.name,
-        [f for f in ("process_data", "summary_data") if meta.has_field(f)],
-        as_dict=True,
-    ) or {}
+    The stages and summary are not stored: they are calculated when the form asks for them.
+    db.set_value writes no Version row and does not change the modified timestamp.
+    """
+    if not frappe.get_meta(doc.doctype).has_field("process_progress"):
+        return
 
-    values = {}
-    if meta.has_field("process_data"):
-        v = frappe.as_json(data["stages"])
-        if (stored.get("process_data") or "") != v:
-            values["process_data"] = v
-    if meta.has_field("summary_data"):
-        v = frappe.as_json(data["summary"])
-        if (stored.get("summary_data") or "") != v:
-            values["summary_data"] = v
-    if meta.has_field("process_progress"):
-        pct = data["summary"]["progress"]["percent"]
-        if flt(doc.get("process_progress")) != flt(pct):
-            values["process_progress"] = pct
-
-    if values:
-        if meta.has_field("process_synced_on"):
-            values["process_synced_on"] = now_datetime()
-        doc.db_set(values, update_modified=False)
-
-    data["synced_on"] = _s(doc.get("process_synced_on"))
-    return data
+    percent = _build_process_data(doc)["summary"]["progress"]["percent"]
+    if flt(doc.get("process_progress")) != flt(percent):
+        frappe.db.set_value(
+            doc.doctype, doc.name, "process_progress", percent, update_modified=False
+        )
 
 
 def _queue_snapshot(name):
@@ -100,26 +145,68 @@ def _queue_snapshot(name):
 
 def refresh_snapshot(name):
     if frappe.db.exists(BF_DOCTYPE, name):
-        _store_process_data(frappe.get_doc(BF_DOCTYPE, name))
+        _store_progress(frappe.get_doc(BF_DOCTYPE, name))
 
 
 @frappe.whitelist()
-def get_process_data(name, refresh=1):
-
+def get_process_data(name):
+    """Stages and summary, calculated on request and limited to what the user may see."""
     doc = frappe.get_doc(BF_DOCTYPE, name)
     doc.check_permission("read")
 
-    if not frappe.utils.cint(refresh) and doc.get("process_data") and doc.get("summary_data"):
-        return {
-            "stages": frappe.parse_json(doc.process_data),
-            "summary": frappe.parse_json(doc.summary_data),
-            "synced_on": _s(doc.get("process_synced_on")),
+    # statuses and progress are worked out from all linked documents,
+    # then the details the user has no permission for are removed
+    ctx = _collect_context(doc)
+    _hide_employees(ctx)
+    stages = _build_stages(doc, ctx)
+    data = {"stages": stages, "summary": _build_summary(doc, ctx, stages)}
+    _hide_restricted(data)
+    return data
+
+
+def _can_read(doctype, name):
+    """Role permissions and User Permissions for one document."""
+    return frappe.has_permission(doctype, "read", doc=name)
+
+
+def _hide_employees(ctx):
+    for log in ctx["jc_logs"].values():
+        log["employees"] = {
+            emp: label for emp, label in log["employees"].items() if _can_read("Employee", emp)
         }
-    return _store_process_data(doc)
+
+
+def _hide_restricted(data):
+    hidden, visible_count = set(), {}
+    for stage in data["stages"]:
+        visible = []
+        for item in stage["items"]:
+            doctype = item.get("doctype")
+            if doctype and not _can_read(doctype, item["name"]):
+                hidden.add(doctype)
+                continue
+            if doctype:
+                visible_count[doctype] = visible_count.get(doctype, 0) + 1
+            visible.append(item)
+        if len(visible) != len(stage["items"]):
+            stage["items"] = visible
+            stage["text"] = _("Some documents are hidden because you do not have permission to view them.")
+
+    summary = data["summary"]
+    procurement = summary["procurement"]
+    procurement["material_requests"] = visible_count.get("Material Request", 0)
+    procurement["purchase_orders"] = visible_count.get("Purchase Order", 0)
+    procurement["stock_entries"] = visible_count.get("Stock Entry", 0)
+    if "Purchase Order" in hidden:
+        procurement["po_received_percent"] = None
+    if "Work Order" in hidden:
+        summary["production"] = dict.fromkeys(summary["production"])
+    if "Job Card" in hidden:
+        summary["job_cards"].update(minutes=None, first_start=None, last_end=None)
 
 
 # ---------------------------------------------------------------------------
-# Keep the stored snapshot current when linked documents change
+# Keep the stored progress current when linked documents change
 # (wire these up in hooks.py -> doc_events, see notes)
 # ---------------------------------------------------------------------------
 
@@ -158,6 +245,9 @@ def _find_requests(doc):
     elif dt == "Purchase Order":
         by("name", [doc.get("requested_to")] if doc.meta.has_field("requested_to") else [])
         by_material_requests({i.get("material_request") for i in doc.get("items") or []})
+    elif dt == "Purchase Receipt":
+        # a receipt changes "% received" on the Material Request and Purchase Order
+        by_material_requests({i.get("material_request") for i in doc.get("items") or []})
     elif dt == "Stock Entry":
         by("work_order", [doc.get("work_order")])
         by_material_requests({i.get("material_request") for i in doc.get("items") or []})
@@ -175,13 +265,7 @@ def update_from_linked_doc(doc, method=None):
 
 def sync_all_process_data():
     for name in frappe.get_all(BF_DOCTYPE, filters={"docstatus": ["<", 2]}, pluck="name"):
-        _store_process_data(frappe.get_doc(BF_DOCTYPE, name))
-    frappe.db.commit()
-
-
-def _sync_for_job_card(job_card_name):
-    update_from_linked_doc(frappe.get_doc("Job Card", job_card_name))
-    frappe.db.commit()
+        _store_progress(frappe.get_doc(BF_DOCTYPE, name))
 
 
 def _s(value):
@@ -191,7 +275,12 @@ def _s(value):
 def _workflow_events(doc):
     versions = frappe.get_all(
         "Version",
-        filters={"ref_doctype": doc.doctype, "docname": doc.name},
+        filters={
+            "ref_doctype": doc.doctype,
+            "docname": doc.name,
+            # load only the versions that changed the state, not every large diff
+            "data": ["like", '%"workflow_state"%'],
+        },
         fields=["owner", "creation", "data"],
         order_by="creation asc",
     )
@@ -359,7 +448,7 @@ def _collect_context(doc):
 
 
 def _job_card_logs(jc_names):
-    """{job_card: {"employees": [...], "minutes": float}}"""
+    """{job_card: {"employees": {id: name}, "minutes": float}}"""
     if not jc_names:
         return {}
 
@@ -388,13 +477,11 @@ def _job_card_logs(jc_names):
 
     out = {}
     for r in rows:
-        d = out.setdefault(r.parent, {"employees": [], "minutes": 0.0})
+        d = out.setdefault(r.parent, {"employees": {}, "minutes": 0.0})
         d["minutes"] += flt(r.time_in_mins)
         emp = r.get("employee")
         if emp:
-            label = emp_names.get(emp) or emp
-            if label not in d["employees"]:
-                d["employees"].append(label)
+            d["employees"][emp] = emp_names.get(emp) or emp
     return out
 
 
@@ -451,7 +538,7 @@ def _build_stages(doc, ctx):
         is_last = idx == len(events) - 1
         if "reject" in (ev["state"] or "").lower():
             status = "rejected"
-        elif not is_last or ev["state"] == "Completed":
+        elif not is_last or _is_completed(ev["state"]):
             status = "done"
         else:
             status = "current"
@@ -467,7 +554,7 @@ def _build_stages(doc, ctx):
 
     if wf_items and wf_items[-1]["status"] == "rejected":
         wf_status = "rejected"
-    elif state in POST_APPROVAL_STATES or wo:
+    elif _norm_state(state) in _state_groups()["post_approval"] or wo:
         wf_status = "done"
     else:
         wf_status = "current"
@@ -607,7 +694,7 @@ def _build_stages(doc, ctx):
         if j.workstation:
             sub.append(j.workstation)
         if log.get("employees"):
-            sub.append(", ".join(log["employees"]))
+            sub.append(", ".join(log["employees"].values()))
         if log.get("minutes"):
             sub.append(f"{log['minutes']:.0f} min")
 
@@ -637,13 +724,14 @@ def _build_stages(doc, ctx):
 
     # 6. Completed -------------------------------------------------------------------
     done_on = None
-    if state == "Completed" and events:
+    completed = _is_completed(state)
+    if completed and events:
         done_on = _s(events[-1]["on"])
     stages.append(
         {
             "key": "completed",
             "title": "Completed",
-            "status": "done" if state == "Completed" else "pending",
+            "status": "done" if completed else "pending",
             "date": done_on,
             "meta": [],
             "items": [],
@@ -704,7 +792,7 @@ def _build_summary(doc, ctx, stages):
             "lead_time": doc.get("lead_time"),
             "requested_lead_time": doc.get("requested_lead_time"),
             "days_left": days_left,
-            "overdue": bool(days_left is not None and days_left < 0 and state != "Completed"),
+            "overdue": bool(days_left is not None and days_left < 0 and not _is_completed(state)),
         },
         "progress": {
             "done": done_stages,
@@ -747,7 +835,7 @@ def _build_summary(doc, ctx, stages):
 # Material transfer: source warehouse -> Work-in-Progress warehouse
 # ---------------------------------------------------------------------------
 
-def _transfer_info(work_order):
+def _transfer_info(work_order, for_update=False):
     wo = frappe.db.get_value(
         "Work Order",
         work_order,
@@ -756,6 +844,7 @@ def _transfer_info(work_order):
             "material_transferred_for_manufacturing", "wip_warehouse",
         ],
         as_dict=True,
+        for_update=for_update,
     )
     if not wo:
         frappe.throw(_("Work Order {0} not found").format(work_order))
@@ -810,46 +899,66 @@ def get_transfer_status(name):
     doc.check_permission("read")
     if not doc.get("work_order"):
         return None
-    return _transfer_info(doc.work_order)
+
+    info = _transfer_info(doc.work_order)
+    if not _can_read("Work Order", doc.work_order):
+        # only what the form needs to pick the stage
+        return {"restricted": True, "ready": info["ready"], "skip_transfer": info["skip_transfer"]}
+
+    # stock levels: for users who can read stock, or who can make the transfer
+    if not (frappe.has_permission("Bin", "read") or frappe.has_permission("Stock Entry", "create")):
+        for row in info["items"]:
+            row["available_qty"] = None
+    return info
 
 
 def _fill_dimensions(se, doc):
-    wanted = {
-        "cost centre": doc.get("cost_center"),
-        "cost center": doc.get("cost_center"),
-        "project": doc.get("project_code"),
-        "segment": doc.get("segment"),
-    }
-    for df in frappe.get_meta("Stock Entry").fields:
-        label = (df.label or "").strip().lower()
-        if wanted.get(label) and df.fieldtype in ("Link", "Data", "Select"):
-            se.set(df.fieldname, wanted[label])
+    """Copy accounting dimensions from the request to the Stock Entry and its rows.
 
-    for row in se.get("items") or []:
-        if doc.get("cost_center") and not row.get("cost_center"):
-            row.cost_center = doc.cost_center
-        if doc.get("project_code") and not row.get("project"):
-            row.project = doc.project_code
+    Header values are overwritten. Row values are filled only when empty.
+    """
+    missing = []
 
+    for source, target in STOCK_ENTRY_FIELDS.items():
+        value = doc.get(source)
+        if not value:
+            continue
+        if se.meta.has_field(target):
+            se.set(target, value)
+        else:
+            missing.append(f"Stock Entry.{target}")
+
+    item_meta = frappe.get_meta("Stock Entry Detail")
+    for source, target in STOCK_ENTRY_ITEM_FIELDS.items():
+        value = doc.get(source)
+        if not value:
+            continue
+        if not item_meta.has_field(target):
+            missing.append(f"Stock Entry Detail.{target}")
+            continue
+        for row in se.get("items") or []:
+            if not row.get(target):
+                row.set(target, value)
+
+    if missing:
+        frappe.log_error(
+            title="Biofoundry: dimension field not found",
+            message=f"{doc.name}: {', '.join(missing)}",
+        )
 
 
 @frappe.whitelist(methods=["POST"])
 def transfer_materials(name):
-    frappe.db.commit()
-    locked = frappe.db.sql(
-        f"SELECT work_order FROM `tab{BF_DOCTYPE}` WHERE name = %s FOR UPDATE",
-        (name,),
-        as_dict=True,
+    # Lock the request, then the Work Order, so two users cannot transfer at once.
+    # A locking read returns the latest committed values; a plain read may not.
+    locked = frappe.db.get_value(
+        BF_DOCTYPE, name, ["name", "work_order"], as_dict=True, for_update=True
     )
     if not locked:
         frappe.throw(_("Biofoundry request {0} not found.").format(name))
 
-    work_order = locked[0].work_order
-    if work_order:
-        frappe.db.sql(
-            "SELECT name FROM `tabWork Order` WHERE name = %s FOR UPDATE",
-            (work_order,),
-        )
+    work_order = locked.work_order
+    info = _transfer_info(work_order, for_update=True) if work_order else None
 
     doc = frappe.get_doc(BF_DOCTYPE, name)
     doc.check_permission("read")
@@ -857,7 +966,6 @@ def transfer_materials(name):
 
     if not work_order:
         frappe.throw(_("Create the Work Order first."))
-    info = _transfer_info(work_order)
 
     if info["docstatus"] != 1:
         frappe.throw(_("Work Order {0} is not submitted.").format(work_order))
@@ -884,7 +992,6 @@ def transfer_materials(name):
     se.submit()
 
     _queue_snapshot(name)
-    frappe.db.commit()
 
     return {"stock_entry": se.name, "transferred_qty": pending_qty}
 
@@ -965,6 +1072,71 @@ def _open_time_log(job_card):
     return next((log for log in reversed(job_card.get("time_logs") or []) if not log.to_time), None)
 
 
+def _check_no_sub_operations(job_card):
+    """With sub-operations, ERPNext does not take the completed qty from our time logs,
+    so the pending qty never goes down and the job cannot be completed from this screen."""
+    if job_card.get("sub_operations"):
+        frappe.throw(
+            _("Job Card {0} has sub-operations. Start and complete it from the Job Card form.").format(
+                frappe.utils.get_link_to_form("Job Card", job_card.name)
+            )
+        )
+
+
+def _previous_operation_limit(jc):
+    """ERPNext does not let an operation complete more than an earlier one in the sequence.
+    Returns None when there is no earlier operation."""
+    if not (jc.get("work_order") and jc.get("sequence_id")) or jc.get("is_corrective_job_card"):
+        return None
+
+    previous = frappe.get_all(
+        "Work Order Operation",
+        filters={"parent": jc.work_order, "sequence_id": ["<", jc.sequence_id]},
+        fields=["operation", "completed_qty"],
+    )
+    if not previous:
+        return None
+    lowest = min(previous, key=lambda row: flt(row.completed_qty))
+
+    # quantity already completed by other Job Cards of this same operation
+    others = sum(
+        flt(q)
+        for q in frappe.get_all(
+            "Job Card",
+            filters={"operation_id": jc.operation_id, "docstatus": 1, "name": ["!=", jc.name]},
+            pluck="total_completed_qty",
+        )
+    )
+    open_earlier = frappe.db.exists(
+        "Job Card",
+        {"work_order": jc.work_order, "sequence_id": ["<", jc.sequence_id], "docstatus": 0},
+    )
+    return frappe._dict(
+        operation=lowest.operation,
+        completed_qty=flt(lowest.completed_qty),
+        max_qty=flt(
+            max(flt(lowest.completed_qty) - others - flt(jc.total_completed_qty), 0),
+            jc.precision("total_completed_qty"),
+        ),
+        previous_done=not open_earlier,
+    )
+
+
+@frappe.whitelist()
+def get_completion_limit(job_card):
+    """What the Complete job button needs to pre-fill, or to close the job directly."""
+    jc = frappe.get_doc("Job Card", job_card)
+    jc.check_permission("read")
+
+    remaining = max(flt(jc.for_quantity) - flt(jc.total_completed_qty), 0)
+    limit = _previous_operation_limit(jc)
+    max_qty = min(limit.max_qty, remaining) if limit else remaining
+    return {
+        "max_qty": max_qty,
+        "close_directly": bool(limit and limit.previous_done and remaining > 0 and max_qty <= 0),
+    }
+
+
 def reset_draft_process_loss(doc, method=None):
 
     if doc.docstatus != 0 or not doc.flags.bf_keep_zero_loss or not doc.get("work_order"):
@@ -982,6 +1154,7 @@ def start_job(job_card_name, start_time, employee=None):
     if job_card.docstatus != 0:
         frappe.throw(_("Job Card {0} is already submitted or cancelled.").format(job_card.name))
 
+    _check_no_sub_operations(job_card)
     _check_material_transferred(job_card)
 
     if _open_time_log(job_card):
@@ -995,9 +1168,8 @@ def start_job(job_card_name, start_time, employee=None):
 
     job_card.flags.bf_keep_zero_loss = True
     job_card.save(ignore_version=True)
-    frappe.db.commit()
 
-    _sync_for_job_card(job_card.name)
+    update_from_linked_doc(job_card)
 
     return {"status": job_card.status, "actual_start_date": job_card.actual_start_date}
 
@@ -1010,6 +1182,8 @@ def complete_job_card(job_card, qty: float, end_time: str, process_loss_qty: flo
     if jc.docstatus != 0:
         frappe.throw(_("Job Card {0} is already submitted or cancelled.").format(jc.name))
 
+    _check_no_sub_operations(jc)
+
     log = _open_time_log(jc)
     if not log:
         frappe.throw(_("Start the job first."))
@@ -1021,6 +1195,29 @@ def complete_job_card(job_card, qty: float, end_time: str, process_loss_qty: flo
 
     if qty < 0 or loss < 0:
         frappe.throw(_("Completed Quantity and Process Loss cannot be negative."))
+    limit = _previous_operation_limit(jc)
+    if limit:
+        over = qty > limit.max_qty + 1e-9
+        if over and not limit.previous_done:
+            frappe.throw(
+                _("Operation {0} has completed only {1}, so at most {2} more can be completed here. "
+                  "Complete the earlier operations first to do more.").format(
+                    limit.operation, f"{limit.completed_qty:g}", f"{limit.max_qty:g}"
+                )
+            )
+        # no more can come from the earlier operations: the rest is process loss, close the job
+        if limit.previous_done and limit.max_qty < remaining and qty >= limit.max_qty - 1e-9:
+            qty = min(limit.max_qty, remaining)
+            loss = flt(remaining - qty, jc.precision("process_loss_qty"))
+            if over:
+                frappe.msgprint(
+                    _("Operation {0} completed only {1}. Job Card closed with Completed Quantity {2} "
+                      "and Process Loss {3}.").format(
+                        limit.operation, f"{limit.completed_qty:g}", f"{qty:g}", f"{loss:g}"
+                    ),
+                    alert=True,
+                )
+
     if qty + loss <= 0:
         frappe.throw(_("Enter a Completed Quantity or a Process Loss."))
     if qty + loss > remaining + 1e-9:
@@ -1049,8 +1246,7 @@ def complete_job_card(job_card, qty: float, end_time: str, process_loss_qty: flo
         jc.flags.bf_keep_zero_loss = True
         jc.save()  # stays open for the remaining qty
 
-    frappe.db.commit()
-    _sync_for_job_card(jc.name)
+    update_from_linked_doc(jc)
 
     return {
         "status": jc.status,

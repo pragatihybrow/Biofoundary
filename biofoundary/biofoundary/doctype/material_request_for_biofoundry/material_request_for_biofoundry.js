@@ -4,25 +4,20 @@
 const BF = "Material Request for Biofoundry";
 const BF_API = "biofoundary.biofoundary.doctype.material_request_for_biofoundry.material_request_for_biofoundry.";
 const BF_STEPS = ["Request", "BOM & Items", "Work Order", "Material Transfer", "Job Cards"];
-const BF_DONE = BF_STEPS.length; // index of the "Completed" screen
-const BF_APPROVAL = ["Pending Approval from Oligo Head", "Accepted from Oligo Head", "Rejected by Oligo Head",
-    "Pending from Operator", "Work In Progress", "Order created", "Transfer to QC", "Completed"];
+const BF_DONE = BF_STEPS.length; 
 const bf_esc = (v) => frappe.utils.escape_html(v == null ? "" : String(v));
 
 frappe.ui.form.on(BF, {
     refresh(frm) {
-        // unsaved edits stay on the same stage, otherwise detect it again
         if (!frm.is_dirty() || frm.bf_doc !== frm.docname) frm.bf_step = null;
         frm.bf_doc = frm.docname;
-        // also lock the standard BOM fields outside "Work In Progress"
+        frm.bf_states = null;
         frm.toggle_enable(["from_bom", "bom_no"], bf_bom_open(frm));
-        // BOM items are only a preview: the Work Order is built from the BOM
         frm.toggle_enable(["items"], false);
         bf_styles();
         bf_render(frm);
         bf_summary(frm);
     },
-    // a different BOM or quantity makes the preview out of date
     bom_no: bf_clear_preview,
     quantity: bf_clear_preview,
 });
@@ -66,6 +61,20 @@ function bf_styles() {
     </style>`);
 }
 
+// same rule as the server: ignore stray spaces in state names
+const bf_norm = (state) => (state || "").trim().replace(/\s+/g, " ");
+
+// state groups worked out from the active Workflow (server side), fetched once per refresh
+function bf_states(frm) {
+    frm.bf_states = frm.bf_states || frappe.xcall(BF_API + "get_workflow_states");
+    return frm.bf_states;
+}
+
+async function bf_in_group(frm, group) {
+    const states = await bf_states(frm);
+    return states[group].includes(bf_norm(frm.doc.workflow_state));
+}
+
 // material transfer status of the linked Work Order (server side)
 async function bf_transfer_status(frm) {
     if (!frm.doc.work_order || frm.is_new()) return null;
@@ -77,14 +86,12 @@ async function bf_transfer_status(frm) {
 async function bf_current(frm) {
     const d = frm.doc;
     if (frm.is_new()) return 0;
-    if (d.workflow_state === "Completed") return BF_DONE;
+    if (await bf_in_group(frm, "completed")) return BF_DONE;
     if (d.work_order) {
         const t = await bf_transfer_status(frm);
         // Work Order exists: first move the material to WIP, then run the Job Cards
         return t && !t.ready ? 3 : 4;
     }
-    // the approver has fields to fill in the Request stage
-    if (["Pending Approval from Oligo Head", "Rejected by Oligo Head"].includes(d.workflow_state)) return 0;
     // the BOM stage starts only in "Work In Progress"
     if (!bf_bom_open(frm)) return 0;
     return d.bom_no && (d.items || []).length ? 2 : 1;
@@ -211,7 +218,7 @@ async function bf_step_request(frm, $page) {
         "priority", "required_by", "purpose",
     ].filter(Boolean), extra);
 
-    if (BF_APPROVAL.includes(frm.doc.workflow_state)) {
+    if (await bf_in_group(frm, "approval")) {
         bf_fields(frm, $page, "Approval", ["production", "assign_to", "standard_timeline"]);
     }
     await bf_table(frm, $page, "item_detail", "Item detail");
@@ -379,6 +386,10 @@ async function bf_step_transfer(frm, $page) {
     }
     const t = await bf_transfer_status(frm);
     if (!t) return;
+    if (t.restricted) {
+        $page.append(`<p class="text-muted">${__("You do not have permission to view the Work Order details.")}</p>`);
+        return;
+    }
 
     $page.append(`<div class="bf-h">${__("Transfer material to Work-in-Progress")}</div>`);
     $page.append(`<p>${__("Work Order")}: ${frappe.utils.get_form_link("Work Order", t.work_order, true)}
@@ -388,13 +399,13 @@ async function bf_step_transfer(frm, $page) {
     const pending_ratio = t.qty ? flt(t.pending_qty) / flt(t.qty) : 0;
     const rows = (t.items || []).map((i) => {
         const need = flt(i.required_qty) - flt(i.transferred_qty);
-        const short = !t.ready && need > 0 && flt(i.available_qty) + 1e-9 < need;
+        const short = i.available_qty != null && !t.ready && need > 0 && flt(i.available_qty) + 1e-9 < need;
         return `<tr>
             <td>${bf_esc(i.item_code)}<div class="text-muted">${bf_esc(i.item_name)}</div></td>
             <td>${bf_esc(i.source_warehouse)}</td>
             <td>${flt(i.required_qty)} ${bf_esc(i.stock_uom)}</td>
             <td>${flt(i.transferred_qty)}</td>
-            <td class="${short ? "bf-short" : ""}">${flt(i.available_qty)}</td>
+            <td class="${short ? "bf-short" : ""}">${i.available_qty == null ? "-" : flt(i.available_qty)}</td>
         </tr>`;
     }).join("");
     $page.append(`<div class="table-responsive"><table class="table table-bordered">
@@ -531,7 +542,7 @@ async function bf_summary(frm) {
     if (!field) return;
     if (frm.is_new()) return field.$wrapper.html(`<p class="text-muted">${__("Save the request to see the summary.")}</p>`);
 
-    const res = await frappe.call({ method: BF_API + "get_process_data", args: { name: frm.docname, refresh: 1 } });
+    const res = await frappe.call({ method: BF_API + "get_process_data", args: { name: frm.docname } });
     const { summary: s, stages = [] } = res.message || {};
     if (!s) return;
     const r = s.request, jc = s.job_cards, p = s.production;

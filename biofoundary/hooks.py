@@ -242,14 +242,20 @@ app_license = "mit"
 # 	"Logging DocType Name": 30  # days to retain logs
 # }
 
-
 BF_PY = "biofoundary.biofoundary.doctype.material_request_for_biofoundry.material_request_for_biofoundry"
 
 _bf_sync = f"{BF_PY}.update_from_linked_doc"
 
 doc_events = {
     dt: {"on_update": _bf_sync, "on_submit": _bf_sync, "on_cancel": _bf_sync}
-    for dt in ["Material Request", "Purchase Order", "Stock Entry", "Work Order", "Job Card"]
+    for dt in [
+        "Material Request",
+        "Purchase Order",
+        "Purchase Receipt",
+        "Stock Entry",
+        "Work Order",
+        "Job Card",
+    ]
 }
 
 doc_events["Job Card"]["before_save"] = f"{BF_PY}.reset_draft_process_loss"
